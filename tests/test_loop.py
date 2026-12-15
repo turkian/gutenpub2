@@ -241,8 +241,15 @@ def test_init_reports_llm_failure(tmp_path):
 
 def test_verdict_ready(tmp_path):
     source = Source.read(BOOKS / "the-eyes-have-it.txt")
-    draft = draft_config(analyse(source))
-    client = ScriptedClient({"plan": [as_answer(draft)], "review": [NO_ISSUES]})
+    analysis = analyse(source)
+    draft = draft_config(analysis)
+    from gutenpub.gates import run_gates
+
+    hints = run_gates(draft, source, analysis=analysis, epubcheck=False).hints
+    assert hints  # the story's quoted passages are indented
+    answers = [{"about": h.split(" are ")[0], "decision": "accepted", "reason": "a quotation, fine as text"}
+               for h in hints]
+    client = ScriptedClient({"plan": [as_answer(draft)], "review": [{"issues": [], "answers": answers}]})
     result = init_book(BOOKS / "the-eyes-have-it.txt", tmp_path, client=client, epubcheck=False, cover=False)
     assert result.verdict.startswith("READY")
     assert "Status: READY" in (result.book_dir / "book.yaml").read_text().split("source:")[0]

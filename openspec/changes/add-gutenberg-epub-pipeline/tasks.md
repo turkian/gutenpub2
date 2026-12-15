@@ -70,6 +70,8 @@
 - [x] 10.4 Add `gutenpub make` and the `make book SRC=…` target. Verify the from-text-file and hand-edits-kept scenarios.
 - [x] 10.5 Add the `toc_numbering` gate, the contents outline in the review input, the run verdict (printed, in the `book.yaml` header, exit 3 when not ready) and the build's contents check. Verify the contents-out-of-order and verdict-reported scenarios.
 - [x] 10.6 Add the best-practices audit (`audit.py`): package audit of the rendered EPUB in every loop iteration and in `build`, content audit with book faults patched and hints for the review, the review checklist for completeness and best practices, creator refinements and front/body/back matter on every page. Verify the missed-heading, package-fault and audit-fails-build scenarios, and rebuild the five sample books with 0 audit errors.
+- [x] 10.7 Apply the Moby-Dick lessons: contents entries wrapped onto two lines and long contents lists dropped whole, warnings dismissed with a reason by the patch step (listed in `book.yaml` and the verdict), heuristic notes left out once Claude reviewed the book, plan/patch notes and cited lines passed to every review, and the indented-passage hint. Verify the false-warning-dismissed, dismissal-refused, verse-question-answered and stale-draft-notes scenarios.
+- [x] 10.8 Add the `quote` block kind (set apart, reflowed per stanza), keep `preformatted` blocks exactly, and have the review answer every hint and open question (answers in `book.yaml`, an unanswered hint makes the verdict REVIEW NEEDED). Set the blocks of Moby-Dick (hymn, songs, footnote) and Verne (cryptograms, inscription, footnotes). Verify the quote, cipher and hint-answer scenarios.
 
 ## 9. Integration on the sample books
 

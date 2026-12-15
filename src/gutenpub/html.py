@@ -172,6 +172,9 @@ def render_block(block: Block) -> str:
     if isinstance(block, Break):
         return '<hr class="break"/>'
     if isinstance(block, LineBlock):
+        if block.kind == "quote":
+            inner = "".join(f"<p>{inline(r)}</p>" for r in block.rows if r)
+            return f'<blockquote class="quote">{inner}</blockquote>'
         if block.kind == "preformatted":
             return '<pre class="preformatted">' + "\n".join(inline(r) for r in block.rows) + "</pre>"
         stanzas: list[list[str]] = [[]]

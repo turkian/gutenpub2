@@ -205,6 +205,33 @@ footnote markup, page lists and image figures beyond the cover. First run: all f
 passed with 0 errors; the audit's transcriber-note hint found the plain-text file notes kept at
 the end of *Astounding*, now excluded by `body.end`.
 
+### D15. Lessons from the Moby-Dick run
+The first Moby-Dick run (3 iterations, about $1) ended REVIEW NEEDED on a false warning, and
+showed four gaps, all fixed:
+
+- the contents detector split the plain-text contents list where an entry wraps onto a second
+  line ("…Then Have a Talk / over Him."), so it saw 62 of 135 entries, and the draft made 73
+  false chapters out of the rest. An entry may now wrap onto two lines; a list that starts in
+  the opening is dropped whole, past the 150-line window;
+- Claude rightly called the resulting `toc_mismatch` warning false, but the loop could only stop
+  with "no progress" one call later. The patch step may now dismiss a deterministic warning with
+  a reason; the reason is kept in `book.yaml` and the verdict. Errors, review findings and
+  package faults cannot be dismissed, so a dismissal never hides a broken book;
+- the `book.yaml` header listed the heuristic draft's notes ("105 chapters left out of the
+  parts") after Claude had fixed them. They are now listed only when no LLM reviewed the book;
+- the plan's open question ("the hymn in Chapter 9 may deserve a verse block") was saved only in
+  the iteration history, and the hymn stayed printed as prose. Every step's notes now go to
+  every later review, with excerpts of the lines they cite, and the audit hints at indented
+  passages printed as paragraphs (it also found Verne's runic cryptogram and inline footnotes).
+
+The redraft (2 iterations, about $0.65) converged READY with no false chapters, but left the
+hymn as prose: the review saw the hint, the lines and the open question, and said nothing. No
+block kind fitted (`verse` would keep the plain text's prose-like breaks), and nothing made the
+review account for a hint. So the `quote` block kind sets a passage apart and reflows each
+stanza, and the review answers every hint and open question (`accepted` with a reason, or an
+issue); a hint left unanswered makes the verdict REVIEW NEEDED. `preformatted` blocks are now
+kept exactly (spacing, underscores, no typography), which fixed Verne's cryptogram columns.
+
 ### D10. Stack and layout
 Python with uv; `typer` for the CLI; Pydantic; `regex`; PyYAML (`ruamel.yaml` if keeping
 comments turns out to matter); Pillow; ebooklib, with every page declared as

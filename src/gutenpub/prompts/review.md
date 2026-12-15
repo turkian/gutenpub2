@@ -39,6 +39,12 @@ Current book.yaml:
 Findings of the deterministic checks:
 {{gates}}
 
+Notes from the steps that wrote this book.yaml, and warnings they dismissed with a reason.
+Answer every open question these notes raise (verse to set as a block, a heading to check):
+report it as an issue if the excerpts show a problem. Do not report a dismissed warning again
+unless its reason is wrong:
+{{notes}}
+
 The built book in numbers, with hints from the audit for you to judge (a hint is a
 suspicion, not a fault: report it only if the excerpts confirm it):
 {{audit}}
@@ -48,3 +54,11 @@ Excerpts (source line numbers on the left; `->` marks what the pipeline made of 
 
 For each issue give the source `line` it concerns (0 if none), the `problem`, and the
 `fix` in book.yaml terms.
+
+In `answers`, answer every hint above and every open question in the notes, one entry each.
+Start `about` with the source lines it concerns ("lines 2280-2296: hymn"). The `decision` is
+`issue` when you report it in `issues`, or `accepted` when the book is right as it is; give the
+`reason` either way. For an indented passage printed as paragraphs: a `quote` block sets it
+apart and reflows it (verse the plain text wraps like prose, a footnote, a quoted letter);
+`verse` or `letter` keep its line breaks when they are the real ones; `preformatted` keeps its
+spacing (a cipher, a table); leave it as paragraphs only when it is ordinary text.

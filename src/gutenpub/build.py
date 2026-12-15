@@ -93,7 +93,7 @@ def build_book(book_dir: Path, build_root: Path, *, check: bool = True, modified
 
     with zipfile.ZipFile(epub_path) as archive:
         package = audit_package({name: archive.read(name) for name in archive.namelist()})
-    book = audit_content(content)
+    book = audit_content(content, source)
 
     return BuildReport(
         slug=slug,

@@ -49,7 +49,8 @@ def _draft(source: Path, books_dir: Path, *, force: bool, llm: bool, cover: bool
     if stats:
         typer.echo(f"  {stats.get('chapters', 0)} chapter(s), {stats.get('paragraphs', 0)} paragraph(s), "
                    f"{stats.get('removals', 0)} removal(s)")
-    for note in [*result.analysis.notes, *result.remaining]:
+    draft_notes = [] if result.llm_used else result.analysis.notes  # out of date once Claude reviewed
+    for note in [*draft_notes, *result.remaining]:
         typer.echo(f"  review: {note}")
     typer.echo(result.verdict)
     return result.book_dir, result.verdict

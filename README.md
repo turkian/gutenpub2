@@ -61,6 +61,7 @@ books/<slug>/book.txt          the source text, as downloaded
 books/<slug>/book.yaml         what to keep, drop and how to structure it (edit this)
 books/<slug>/cache/cover/      cover candidates and credits.yaml
 books/<slug>/.init/            history of the Claude refinement loop
+                               (books/ and build/ are git-ignored)
 build/<slug>/<slug>.epub       the book
 build/<slug>/html/index.html   browser preview
 ```
@@ -81,7 +82,6 @@ build/<slug>/html/index.html   browser preview
 - [docs/book-yaml.md](docs/book-yaml.md): the `book.yaml` format, including covers.
 - [docs/llm-loop.md](docs/llm-loop.md): how the Claude loop works, its costs and history.
 - [docs/typography.md](docs/typography.md): the English and French typography rules.
-- [docs/ebook-preparation-guide.md](docs/ebook-preparation-guide.md): the principles behind it.
 
 ## Development
 

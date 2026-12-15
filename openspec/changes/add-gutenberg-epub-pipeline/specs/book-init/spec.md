@@ -96,6 +96,49 @@ described book; the review reports a hint only when the excerpts confirm it.
 - **WHEN** a transcriber's note is kept at the end of the book
 - **THEN** the review input lists it as a hint, and it is not by itself an issue for the patch step
 
+### Requirement: Dismissing a wrong warning
+The patch step SHALL be able to dismiss a deterministic warning that is wrong for the book,
+with a reason, instead of changing `book.yaml` to silence it. A dismissed warning SHALL NOT be
+raised again in that run and SHALL be listed with its reason in the `book.yaml` header and in
+the verdict. Errors, review findings and package faults SHALL NOT be dismissible.
+
+#### Scenario: False warning dismissed
+- **WHEN** the contents check misreads the plain-text contents list and Claude dismisses its warning with a reason
+- **THEN** the next iteration does not raise it, the run converges, and the verdict is READY with the dismissal listed in `book.yaml`
+
+#### Scenario: Dismissal refused
+- **WHEN** the patch step tries to dismiss a review finding or an error
+- **THEN** the dismissal is refused in a note and the issue stays open
+
+### Requirement: Open questions reach the review
+The notes of the plan and patch steps SHALL be passed to every later review, with excerpts of
+the source lines they and the audit's hints name, so each open question is answered. The
+notes SHALL be written to the `book.yaml` header. Once Claude has reviewed the book, the
+heuristic draft's notes SHALL NOT be listed for review, as they describe the draft, not the
+final `book.yaml`.
+
+#### Scenario: Verse question answered
+- **WHEN** the plan notes that the hymn at lines 2280-2296 may deserve a verse block
+- **THEN** the review is shown that note and those lines, and reports an issue if the hymn is printed as prose
+
+#### Scenario: Stale draft notes left out
+- **WHEN** the heuristic draft noted text kept before the first heading and Claude reviewed the book
+- **THEN** that note is not in the `book.yaml` header; without an LLM review it is
+
+### Requirement: The review answers every hint
+The review SHALL answer each hint of the audit and each open question in the notes, as
+`accepted` with a reason or as an `issue` it reports. The answers SHALL be written to the
+`book.yaml` header. A hint of the final book that no answer mentions SHALL be listed for review
+and SHALL make the verdict REVIEW NEEDED.
+
+#### Scenario: Hint left unanswered
+- **WHEN** the audit hints that lines 2280-2296 are indented but printed as paragraphs and the review returns no answer for them
+- **THEN** `book.yaml` lists the hint as not answered and the verdict is REVIEW NEEDED
+
+#### Scenario: Hint accepted with a reason
+- **WHEN** the review answers that hint `accepted` with a reason
+- **THEN** the answer is written to the `book.yaml` header and the verdict can be READY
+
 ### Requirement: LLM review uses targeted excerpts
 The LLM review SHALL receive targeted excerpts (the contents as the reader will see them,
 chapter openings, removed blocks, paragraph-length outliers, borderline heading candidates), not

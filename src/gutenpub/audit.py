@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 
 from gutenpub.blocks import BookContent, LineBlock, Paragraph, plain
 from gutenpub.gates import GateIssue
+from gutenpub.source import Source
 
 OPF = "http://www.idpf.org/2007/opf"
 DC = "http://purl.org/dc/elements/1.1/"
@@ -61,6 +62,8 @@ TRANSCRIBER = re.compile(r"transcriber[’']?s? note|note du transcripteur|note 
 LONG_CHAPTER_FACTOR = 4
 LONG_CHAPTER_MIN_WORDS = 15_000
 SHORT_CHAPTER_WORDS = 150
+INDENTED_SHARE = 0.25  # above this share of indented paragraphs, indentation is the book's normal style
+MAX_INDENTED_HINTS = 8
 
 
 @dataclass
@@ -288,9 +291,41 @@ def _block_text(block) -> str:
     return ""
 
 
-def audit_content(content: BookContent) -> Audit:
+def indented_passages(content: BookContent, source: Source) -> list[tuple[int, int, str]]:
+    """Runs of body paragraphs indented in the source (a hymn, a song, a letter, a quotation)
+    that are printed as ordinary paragraphs: (first line, last line, section path)."""
+    found = []
+    for section in content.sections():
+        if section.placement != "body":
+            continue
+        paragraphs = [b for b in section.blocks if isinstance(b, Paragraph)]
+        indented = [p for p in paragraphs if len(p.lines) >= 2
+                    and all(source.line(n).startswith("  ") for n in p.lines)]
+        if not indented or len(indented) > INDENTED_SHARE * len(paragraphs):
+            continue
+        runs: list[list[int]] = []
+        for paragraph in indented:
+            if runs and paragraph.lines[0] - runs[-1][1] <= 2:
+                runs[-1][1] = paragraph.lines[-1]
+            else:
+                runs.append([paragraph.lines[0], paragraph.lines[-1]])
+        found += [(a, b, section.path) for a, b in runs]
+    return found
+
+
+def audit_content(content: BookContent, source: Source | None = None) -> Audit:
     """Faults in the cleaned book that book.yaml can fix, and hints for the reviewer."""
     audit = Audit()
+    if source is not None:
+        passages = indented_passages(content, source)
+        for first, last, path in passages[:MAX_INDENTED_HINTS]:
+            audit.hints.append(f"lines {first}-{last} are indented in the source but printed as ordinary "
+                               f"paragraphs in {path}: verse, a song, a footnote, a letter, a cipher? A `blocks` "
+                               "entry sets it apart (`quote` reflows it; `verse`, `letter` and "
+                               "`preformatted` keep its lines)")
+        if len(passages) > MAX_INDENTED_HINTS:
+            audit.hints.append(f"{len(passages) - MAX_INDENTED_HINTS} more indented passage(s) are printed as "
+                               "ordinary paragraphs")
     chapter_words: list[tuple[int, str, int | None]] = []
     seen_transcriber = False
     for section in content.sections():

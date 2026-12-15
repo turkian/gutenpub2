@@ -240,7 +240,7 @@ def run_gates(
     report.issues += check_sections(content)
     from gutenpub.audit import audit_content
 
-    book_audit = audit_content(content)
+    book_audit = audit_content(content, source)
     report.issues += book_audit.issues
     report.hints = book_audit.hints
     package_issues, package_stats = check_package(config, content, epubcheck)

@@ -77,12 +77,32 @@ def contents_outline(content: BookContent) -> list[str]:
     return lines or ["    (no headings: the book is one untitled text)"]
 
 
+CITED_RADIUS = 2
+MAX_CITED = 12
+
+
 def review_excerpts(
-    config: BookConfig, content: BookContent, source: Source, analysis: Analysis | None, limit: int = REVIEW_BUDGET
+    config: BookConfig,
+    content: BookContent,
+    source: Source,
+    analysis: Analysis | None,
+    limit: int = REVIEW_BUDGET,
+    cited: list[tuple[int, int]] = (),
 ) -> str:
+    """`cited`: source line ranges named by earlier notes or the audit's hints, shown first so
+    the review can answer the open questions they raise."""
     budget = Budget(limit)
     start, end = config.body.start, config.body.end
     budget.add("contents as the reader will see it", contents_outline(content))
+    shown: list[tuple[int, int]] = []
+    for first, last in cited:
+        if any(a <= first and last <= b for a, b in shown):
+            continue
+        if len(shown) == MAX_CITED:
+            break
+        shown.append((first, last))
+        budget.add(f"lines {first}-{last}, named in the notes or hints",
+                   short_span(source, first - CITED_RADIUS, last + CITED_RADIUS, head=12, tail=4))
     budget.add("start of the body", numbered(source, start, start + 7))
 
     node_lines: set[int] = set()

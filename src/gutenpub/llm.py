@@ -24,8 +24,22 @@ CONFIG_ANSWER = {
     "properties": {
         "book_yaml": {"type": "string", "description": "The complete book.yaml."},
         "notes": {"type": "array", "items": {"type": "string"}},
+        "dismissed": {
+            "type": "array",
+            "description": "Deterministic warnings that are wrong for this book, left unfixed on purpose.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "code": {"type": "string"},
+                    "line": {"type": "integer", "description": "The warning's line, 0 if none."},
+                    "reason": {"type": "string"},
+                },
+                "required": ["code", "line", "reason"],
+                "additionalProperties": False,
+            },
+        },
     },
-    "required": ["book_yaml", "notes"],
+    "required": ["book_yaml", "notes", "dismissed"],
     "additionalProperties": False,
 }
 REVIEW_ANSWER = {
@@ -43,9 +57,23 @@ REVIEW_ANSWER = {
                 "required": ["line", "problem", "fix"],
                 "additionalProperties": False,
             },
-        }
+        },
+        "answers": {
+            "type": "array",
+            "description": "One answer per hint and per open question in the notes.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "about": {"type": "string", "description": "The hint or question, starting with its source lines."},
+                    "decision": {"type": "string", "enum": ["accepted", "issue"]},
+                    "reason": {"type": "string"},
+                },
+                "required": ["about", "decision", "reason"],
+                "additionalProperties": False,
+            },
+        },
     },
-    "required": ["issues"],
+    "required": ["issues", "answers"],
     "additionalProperties": False,
 }
 

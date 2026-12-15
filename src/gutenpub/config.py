@@ -44,7 +44,7 @@ SectionKind = Literal[
     "glossary",
     "other",
 ]
-BlockKind = Literal["verse", "letter", "preformatted"]
+BlockKind = Literal["verse", "letter", "preformatted", "quote"]
 
 
 # --------------------------------------------------------------------------- errors
@@ -188,7 +188,9 @@ class Drop(_Strict):
 
 
 class Block(_Strict):
-    """Lines whose breaks and indentation are kept (verse, letters, tables)."""
+    """Lines set apart from the text: `verse`, `letter` and `preformatted` keep their line breaks
+    (preformatted also its spacing); `quote` reflows each blank-separated group into a
+    paragraph, for verse or a footnote that the plain text wraps like prose."""
 
     lines: tuple[int, int]
     kind: BlockKind = "verse"

@@ -13,6 +13,9 @@ All profiles:
   Gutenberg habit of two spaces after a full stop disappears);
 - turn `_text_` into italics.
 
+`preformatted` blocks (a cipher, a table) are left exactly as in the source: no spacing,
+quote, dash or italics changes.
+
 ## `en`
 
 Character changes:

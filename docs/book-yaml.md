@@ -12,6 +12,15 @@ Unknown keys are errors, and each problem is reported with its path (for example
 uv run gutenpub schema
 ```
 
+## Header
+
+`init` writes comment lines at the top of `book.yaml`. The first is the verdict (`Status:
+READY`, `REVIEW NEEDED`, `NOT REVIEWED` or `NOT READY`; see `docs/llm-loop.md`). Then come the
+run summary, and when they apply: **To review** (issues and hints left open), **Warnings Claude
+dismissed** with their reason, **Review answers** to each hint and open question, and
+**Claude's notes** from the plan and patch steps. `build` ignores the header; it is rewritten
+the next time `init` runs.
+
 ## Line numbers
 
 All line numbers refer to the **normalised** source: UTF-8 BOM removed, line endings
@@ -54,7 +63,7 @@ drop:                          # deliberate removals; each needs a reason
     reason: "[Illustration] marker, repeated title page and plain-text table of contents"
   - pattern: '^\s*\[Illustration\]\s*$'
     reason: "illustration marker without caption"
-blocks:                        # line breaks and indentation kept
+blocks:                        # verse | letter | preformatted | quote
   - lines: [4410, 4417]
     kind: verse
 typography:
@@ -81,7 +90,7 @@ cover:
 | `body` | `start` and `end`, the first and last lines of the book itself. Anything outside them (Gutenberg header, licence) is removed. |
 | `structure` | The heading tree, in reading order: `front`, then `works` (or the shorthand `parts` / `chapters`), then `back`. |
 | `drop` | Deliberate removals, given either as `lines: [first, last]` or as `pattern` (optionally limited by `within: [first, last]`), each with a `reason`. |
-| `blocks` | Line ranges whose layout is kept: `verse`, `letter`, `preformatted`. |
+| `blocks` | Line ranges set apart from the text. `verse` and `letter` keep their line breaks and indentation; `preformatted` keeps everything exactly (a cipher, a table: spacing, underscores, no typography changes); `quote` reflows each blank-separated group into a paragraph (verse or a footnote that the plain text wraps like prose). |
 | `typography` | `profile`: `en` or `fr` (see `docs/typography.md`). |
 | `illustrations` | `captions`: `keep` turns `[Illustration: …]` captions into caption blocks; `drop` removes them. |
 | `cover` | `mode: text` for a typographic cover, or `mode: image` with `file` and the credit fields `artist`, `licence` and `source_url` (all required for an image cover). Optional `crop` and `layout`: see [Cover](#cover). |

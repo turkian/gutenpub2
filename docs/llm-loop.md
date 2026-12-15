@@ -7,11 +7,13 @@ plan  ->  [ gates -> review -> patch ]  x up to --max-iterations (default 5)
 ```
 
 - **plan**: Claude gets the analysis facts, the heuristic draft and short excerpts, and returns a full `book.yaml`.
-- **gates**: the book is built in memory and checked: config against the source, visible text, table of
-  contents, paragraph shape, sections, and EPUBCheck (`--no-check` to skip it).
-- **review**: only when the gates pass. Claude reads excerpts of the cleaned book (body edges, chapter
-  openings, removed blocks, the longest paragraphs, leftover heading candidates) and lists problems with line
-  numbers.
+- **gates**: the book is built in memory and checked: config against the source, visible text, contents
+  numbering, table of contents, paragraph shape, sections, the best-practices audit (see below), and
+  EPUBCheck (`--no-check` to skip it).
+- **review**: when no error that `book.yaml` can fix is left (gutenpub's own package faults do not block it).
+  Claude reads the contents outline and excerpts of the cleaned book (lines named in earlier notes and hints,
+  body edges, chapter openings, removed blocks, the longest paragraphs, leftover heading candidates), lists
+  problems with line numbers, and answers every hint and open question.
 - **patch**: Claude returns a corrected `book.yaml`. A proposal that does not parse or does not match the
   source is rejected, the last valid `book.yaml` is kept, and the rejection is sent back as an issue.
 
@@ -42,8 +44,8 @@ Every `init` and `make` ends with one line, also written at the top of `book.yam
 
 | Verdict | Meaning |
 |---|---|
-| `READY` | Claude reviewed the book and found nothing left |
-| `REVIEW NEEDED` | Claude reported issues it could not fix; they are listed in `book.yaml` |
+| `READY` | Claude reviewed the book and found nothing left (warnings it dismissed are listed with their reason) |
+| `REVIEW NEEDED` | Claude's review left issues unfixed or hints unanswered; they are listed in `book.yaml` |
 | `NOT REVIEWED` | heuristics only (no credentials, `--no-llm`, or every call failed) |
 | `NOT READY` | a gate error is left, such as contents out of order, or gutenpub made a faulty EPUB; exit status 3 |
 
@@ -51,6 +53,24 @@ The `toc_numbering` gate catches contents that would read out of order: a label 
 numbers going back (`Chapter XII` then `Chapter I`) within one list. That usually means an
 anthology whose stories were flattened; the fix is one entry per story under `structure.works`.
 `build` runs the same check and exits with status 3 if it fails.
+
+## Dismissed warnings and open questions
+
+A deterministic check can be wrong for a particular book. The patch step may then **dismiss**
+the warning with a reason instead of bending `book.yaml` to silence it. The warning is not
+raised again in the run, and `book.yaml` lists it under "Warnings Claude dismissed", which the
+verdict also mentions (`READY: … (1 warning(s) dismissed with a reason; see book.yaml)`).
+Errors, review findings and package faults cannot be dismissed.
+
+The plan and patch steps note what they changed and what they could not check. Every later
+review is shown all these notes with excerpts of the source lines they name, and answers the
+open questions. The notes end up in the `book.yaml` header under "Claude's notes". The
+heuristic draft's own notes are listed for review only when no LLM reviewed the book.
+
+The review answers every hint and open question in a structured list: `accepted` with a reason,
+or `issue` when it reports a problem. The answers are written to `book.yaml` under "Review
+answers". A hint of the final book that no answer mentions is listed as not answered, and the
+verdict is REVIEW NEEDED, so a silent "fine" cannot hide a skipped question.
 
 ## Best-practices audit
 
@@ -61,7 +81,7 @@ is rebuilt, and the whole check runs again.
 | Finding | Example | What happens |
 |---|---|---|
 | book fault (`leftover`) | "CHAPTER XII" printed as a paragraph; Project Gutenberg text in a chapter | sent to the patch step with its source line |
-| hint | a chapter 4× the median length, or under 150 words; a transcriber's note kept | given to the review, which reports it only if the excerpts confirm it |
+| hint | a chapter 4× the median length, or under 150 words; a transcriber's note kept; an indented passage (verse, a song, a letter, a footnote) printed as ordinary paragraphs | given to the review, which must answer it: `accepted` with a reason, or an issue to patch |
 | package fault (`package`) | a page without `lang`, contents out of reading order, an inline `style` | a gutenpub bug: never sent to Claude, listed in `book.yaml`; an error makes the verdict NOT READY |
 
 The review is also given the book's numbers (pages, words in body matter, contents entries,
@@ -87,11 +107,12 @@ API retries it on another model. The system prompt, which contains the `book.yam
 Each round is saved in `books/<slug>/.init/iter-NN/`:
 
 - `book.yaml`: the configuration checked in that round;
-- `gates.json`: the gate report;
+- `gates.json`: the gate report, with the audit's numbers and hints;
 - `issues.json`: gate issues plus the review's issues;
-- `usage.json`: the tokens of that round and Claude's notes.
+- `usage.json`: the tokens of that round, Claude's notes and the review's answers.
 
-`books/<slug>/.init/summary.yaml` holds the rounds, the stop reason, the model and the total tokens.
+`books/<slug>/.init/summary.yaml` holds the rounds, the stop reason, the model, the total tokens, the issues
+left and the dismissed warnings.
 
 ## Measured runs (2026-12-15, `claude-opus-5-5`, effort `high`)
 
@@ -99,9 +120,12 @@ Each round is saved in `books/<slug>/.init/iter-NN/`:
 |---|---|---|---|---|---|---|---|---|
 | The Gods of Mars | 9,700 | 1 (converged) | 2 | 16,436 | 9,247 | 0 | 2,290 | 27 s |
 | Voyage au centre de la Terre | 10,600 | 1 (converged) | 2 | 16,690 | 0 | 9,247 | 3,134 | 38 s |
+| Moby-Dick, first run | 22,000 | 3 (no progress) | 6 | 116,517 | 9,581 | 19,162 | 22,335 | |
+| Moby-Dick, after the D15 fixes | 22,000 | 2 (converged) | 4 | 89,027 | 9,778 | 9,778 | 14,366 | |
 
-That is roughly US$0.10–0.20 per book at list prices. A book that needs patches costs about one extra
-review and patch call per round.
+That is roughly US$0.10–0.20 for a novel that converges at once, and US$0.70–1 for Moby-Dick. A book that
+needs patches costs about one extra review and patch call per round. The Moby-Dick runs are discussed in the
+design notes (D15).
 
 What the loop changed against the heuristic drafts:
 

@@ -169,7 +169,21 @@ class BlockBuilder:
                 while rows and not rows[-1]:
                     rows.pop()
                     numbers.pop()
-                if rows:
+                if rows and block_cfg.kind == "quote":
+                    # Reflow: one paragraph per blank-separated group, groups kept apart.
+                    groups: list[list[str]] = [[]]
+                    for row in rows:
+                        if row.strip():
+                            groups[-1].append(row)
+                        elif groups[-1]:
+                            groups.append([])
+                    texts = [convert_emphasis(join_lines(g)) for g in groups if g]
+                    rows = [part for i, t in enumerate(texts) for part in ([""] if i else []) + [t]]
+                    blocks.append(LineBlock("quote", rows, tuple(numbers)))
+                elif rows and block_cfg.kind == "preformatted":
+                    # A cipher or a table: spacing and every character kept as in the source.
+                    blocks.append(LineBlock("preformatted", rows, tuple(numbers)))
+                elif rows:
                     # Keep the indentation, collapse only the spaces inside each row.
                     rows = [r[: len(r) - len(r.lstrip())] + SPACES_RE.sub(" ", r.lstrip()) for r in rows]
                     blocks.append(LineBlock(block_cfg.kind, convert_emphasis_rows(rows), tuple(numbers)))

@@ -47,6 +47,18 @@ their line breaks and leading indentation.
 - **WHEN** lines 200–212 are marked as verse
 - **THEN** each of those lines is a separate line in the output, with its indentation kept
 
+#### Scenario: Cipher kept exactly
+- **WHEN** a runic cryptogram is marked as `preformatted`
+- **THEN** its spacing and every character, underscores included, are kept as in the source, with no emphasis or typography changes
+
+### Requirement: Quote blocks
+Blocks marked as `quote` SHALL be set apart from the text, with each blank-separated group of
+lines reflowed into one paragraph, for verse or a footnote that the plain text wraps like prose.
+
+#### Scenario: Hymn wrapped like prose
+- **WHEN** the hymn at lines 2280-2296, wrapped like prose in the source, is marked as `quote`
+- **THEN** it is rendered as a set-apart quotation with one paragraph per stanza, and no text is lost
+
 ### Requirement: Inline emphasis
 Text wrapped in underscores (`_text_`) SHALL become emphasis, including when it spans
 wrapped lines. Underscores that do not form a pair SHALL be kept as they are.

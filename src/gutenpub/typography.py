@@ -140,5 +140,5 @@ def apply_profile(content: BookContent, name: str) -> None:
         for block in section.blocks:
             if isinstance(block, (Paragraph, Caption)):
                 block.text = profile.apply(block.text)
-            elif isinstance(block, LineBlock):
+            elif isinstance(block, LineBlock) and block.kind != "preformatted":  # kept exactly as in the source
                 block.rows = [profile.apply(row) if row else row for row in block.rows]

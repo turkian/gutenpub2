@@ -27,6 +27,7 @@ class InitResult:
     warnings: list[str] = field(default_factory=list)
     remaining: list[str] = field(default_factory=list)
     summary: list[str] = field(default_factory=list)
+    dismissed: list[str] = field(default_factory=list)
 
 
     @property
@@ -45,7 +46,11 @@ class InitResult:
         if not self.llm_used:
             return "NOT REVIEWED: heuristics only, no LLM review; check the contents before reading."
         if self.remaining:
-            return f"REVIEW NEEDED: Claude reported {len(self.remaining)} issue(s) it did not fix; see book.yaml."
+            return (f"REVIEW NEEDED: {len(self.remaining)} issue(s) or hint(s) left open by Claude's review; "
+                    "see book.yaml.")
+        if self.dismissed:
+            return (f"READY: reviewed by Claude, no issues left ({len(self.dismissed)} warning(s) dismissed "
+                    "with a reason; see book.yaml).")
         return "READY: reviewed by Claude, no issues left."
 
 
@@ -120,6 +125,8 @@ def init_book(
         outcome = run_loop(book_dir, source, analysis, config, client=client, epubcheck=epubcheck,
                            max_iterations=max_iterations)
         config, gates, remaining, summary = outcome.config, outcome.gates, outcome.remaining, outcome.summary
+        dismissed, claude_notes, answers = outcome.dismissed, outcome.notes, outcome.answers
+        remaining = [*remaining, *(f"hint the review did not answer: {h}" for h in outcome.unanswered)]
         if outcome.stop_reason == "llm_error":
             errors = [r for r in remaining if "llm_error" in r]
             warnings.append(f"LLM loop failed, see the review notes: {errors[0] if errors else 'unknown error'}")
@@ -129,6 +136,7 @@ def init_book(
         warnings.append("LLM loop skipped (no credentials: run `ant auth login` or set ANTHROPIC_API_KEY; "
                         "or --no-llm): book.yaml is a heuristic-only draft")
         gates = run_gates(config, source, analysis=analysis, epubcheck=epubcheck)
+        dismissed, claude_notes, answers = [], [], []
         remaining = [str(i) for i in gates.issues] + [f"hint: {h}" for h in gates.hints]
         summary = ["heuristic draft only"]
 
@@ -139,7 +147,7 @@ def init_book(
         config = config.model_copy(update={"cover": chosen})
         summary = [*summary, *(f"cover: {line}" for line in log)]
 
-    result = InitResult(book_dir, config, analysis, gates, use_llm, warnings, remaining, summary)
+    result = InitResult(book_dir, config, analysis, gates, use_llm, warnings, remaining, summary, dismissed)
     comment = [
         f"Status: {result.verdict}",
         f"book.yaml for {config.meta.title!r}, drafted by `gutenpub init`"
@@ -149,9 +157,17 @@ def init_book(
         "",
         *summary,
     ]
-    notes = [*analysis.notes, *remaining]
+    # The analysis notes describe the heuristic draft: once Claude has reviewed the book they
+    # are out of date (the gates and the review checked the final book.yaml instead).
+    notes = [*([] if use_llm else analysis.notes), *remaining]
     notes += [f"gutenpub fault (not fixable in book.yaml): {f}" for f in gates.pipeline_faults if str(f) not in notes]
     if notes:
         comment += ["", "To review:"] + [f"- {n}" for n in notes]
+    if dismissed:
+        comment += ["", "Warnings Claude dismissed, with the reason:"] + [f"- {d}" for d in dismissed]
+    if answers:
+        comment += ["", "Review answers to the hints and open questions:"] + [f"- {a}" for a in answers]
+    if claude_notes:
+        comment += ["", "Claude's notes:"] + [f"- {n}" for n in claude_notes]
     write_book_yaml(book_dir, config, comment)
     return result

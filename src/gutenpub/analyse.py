@@ -354,13 +354,28 @@ def find_candidates(source: Source, first: int, last: int) -> list[Candidate]:
     return candidates
 
 
+TOC_WRAP = 2  # lines a contents entry may wrap onto
+
+
 def find_toc(source: Source, candidates: list[Candidate], first: int, last: int) -> TocBlock | None:
-    """A dense run of heading-like lines (>= 3 within 2 lines of each other), optionally after 'Contents'."""
+    """A dense run of heading-like lines (>= 3 close to each other), optionally after 'Contents'.
+
+    Entries are close when at most one blank line separates them, after at most two lines
+    that continue the previous entry (a title wrapped onto the next line)."""
     dense = [c for c in candidates if c.kind in ("chapter_word", "part_word", "roman", "number")]
     best: list[Candidate] = []
     run: list[Candidate] = []
+
+    def close(previous: Candidate, candidate: Candidate) -> bool:
+        between = source.span(previous.line + 1, candidate.line - 1)
+        wrapped = 0
+        while wrapped < len(between) and between[wrapped].strip():
+            wrapped += 1
+        rest = between[wrapped:]
+        return wrapped <= TOC_WRAP and len(rest) <= 1 and not any(line.strip() for line in rest)
+
     for candidate in dense:
-        if run and candidate.line - run[-1].line > 2:
+        if run and not close(run[-1], candidate):
             if len(run) > len(best):
                 best = run
             run = []
@@ -638,6 +653,9 @@ def analyse(source: Source) -> Analysis:
     drops, opening_notes = opening_drops(source, header, toc, first, opening_end)
     notes += opening_notes if first_node else []
     drops += boxed_notes(source, first, last)
+    if toc and toc.first <= opening_end and (first_node is None or toc.last < first_node):
+        # A contents list that starts in the opening is dropped whole, even past the window.
+        drops.append((toc.first, toc.last, "plain-text table of contents"))
     drops = merge_drops(drops, source)
     if toc and not any(a <= toc.first and toc.last <= b for a, b, _ in drops):
         notes.append(f"a table of contents was found at lines {toc.first}-{toc.last} but not dropped; review")

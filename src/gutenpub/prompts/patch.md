@@ -12,4 +12,12 @@ Current book.yaml:
 Excerpts of book.txt around the issues, with line numbers:
 {{excerpts}}
 
+A deterministic check can be wrong for a particular book (for example, it misread the plain-text
+contents list). If you are sure a `[warning]` from a deterministic check is wrong, do not change
+book.yaml to silence it: list it in `dismissed` with its `code`, its `line` (0 if none) and the
+reason, which is shown to the reader of book.yaml. Errors, `review` findings and `package`
+faults cannot be dismissed. Leave `dismissed` empty otherwise.
+
 Return the complete corrected book.yaml in `book_yaml`, and in `notes` one line per change.
+If a question stays open (something you could not check from the excerpts), say so in `notes`
+with the source lines it concerns: the next review is shown those lines and answers it.
