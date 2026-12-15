@@ -1,0 +1,6 @@
+build/
+*.epub
+__pycache__/
+.venv/
+.pytest_cache/
+.env

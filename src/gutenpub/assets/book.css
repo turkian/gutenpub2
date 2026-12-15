@@ -1,0 +1,65 @@
+/* E-reader stylesheet: book typography, not web layout.
+   No font-family and no colours on body: the reader's font, size and night mode win.
+   All sizes in em; no fixed widths. Decorations degrade gracefully where a reader ignores them. */
+
+/* Reading defaults live on body only (inherited, lowest specificity), so the reader's own line
+   spacing, alignment and hyphenation settings override them. Unitless line-height scales with
+   whatever font size the reader picks. */
+body { margin: 0; padding: 0; line-height: 1.5; text-align: justify;
+  -webkit-hyphens: auto; -epub-hyphens: auto; hyphens: auto; }
+
+/* Body text: indented paragraphs with a small gap between them, so each one stands out
+   (language for hyphenation from xml:lang). In em, so the gap follows the reader's font size. */
+p { margin: 0 0 0.6em; text-indent: 1.4em; widows: 2; orphans: 2; }
+p.first { text-indent: 0; }
+
+/* Chapter openings: a sink, a small-caps label, the title, a short rule, then small-caps first words. */
+h1, h2, h3 { font-weight: normal; line-height: 1.25; text-align: center;
+  -webkit-hyphens: none; -epub-hyphens: none; hyphens: none;
+  page-break-after: avoid; break-after: avoid; page-break-inside: avoid; break-inside: avoid; }
+h1 { font-size: 1.6em; margin: 3em 0 2.2em; }
+h1 .label { display: block; font-size: 0.55em; font-variant: small-caps; text-transform: lowercase;
+  letter-spacing: 0.15em; margin-bottom: 0.9em; }
+h1 .title { display: block; font-style: italic; }
+h1::after { content: ""; display: block; width: 2.5em; margin: 0.9em auto 0;
+  border-bottom: 1px solid currentColor; opacity: 0.5; }
+h1.single { font-size: 1.5em; letter-spacing: 0.06em; }
+.lead { font-variant: small-caps; letter-spacing: 0.04em; }
+
+/* Scene breaks: three spaced asterisks (the space stays if a reader drops the asterisks). */
+hr.break { border: 0; height: 1.5em; margin: 0.9em 0; text-align: center; page-break-after: avoid; }
+hr.break::after { content: "*\00a0\00a0\00a0*\00a0\00a0\00a0*"; display: block; line-height: 1.5em; }
+
+/* Illustrations, verse, letters, preformatted text. */
+.caption { font-size: 0.9em; font-style: italic; text-align: center; text-indent: 0; margin: 1em 1.5em; }
+.verse, .letter { margin: 1em 0 1em 1.5em; }
+.stanza { margin: 0 0 0.8em; text-indent: 0; text-align: left; -webkit-hyphens: none; hyphens: none; }
+pre.preformatted { font-size: 0.85em; line-height: 1.4; white-space: pre-wrap; margin: 1em 0 1em 1em;
+  page-break-inside: avoid; break-inside: avoid; }
+
+/* Title, part and work pages: centred, opening low on the page. */
+.titlepage, .part { text-align: center; page-break-before: always; break-before: page; }
+.work { page-break-before: always; break-before: page; }  /* a story's text is not centred */
+.titlepage p, .part p { text-indent: 0; text-align: center; }
+.titlepage .book-title { font-size: 2.1em; line-height: 1.2; margin: 3.5em 0 0.4em; }
+.titlepage .subtitle { font-size: 1.15em; font-style: italic; margin-top: 0.6em; }
+.titlepage h1::after { margin-top: 1.4em; margin-bottom: 1.6em; }
+.titlepage .author, .work .author { font-size: 1.15em; font-variant: small-caps; letter-spacing: 0.08em;
+  text-indent: 0; text-align: center; }
+.work .author { margin: -1.2em 0 2.5em; }  /* a story's byline sits under its title */
+.titlepage .source { font-size: 0.75em; margin-top: 6em; opacity: 0.8; }
+.part h1 { margin-top: 35%; }
+.work h1 { margin-top: 20%; }  /* a story opens lower, its text follows on the same page */
+
+/* Rights, contents and colophon: plain, left-aligned, spaced. */
+.rights p, .colophon p, nav p { text-indent: 0; text-align: left; margin: 0 0 0.8em;
+  -webkit-hyphens: none; hyphens: none; }
+.rights, .colophon { font-size: 0.85em; }
+.rights p:first-child { margin-top: 4em; }
+.colophon h1 { font-size: 1.3em; margin-top: 1.5em; }
+.colophon ul { margin: 0 0 0.8em; padding-left: 1.2em; }
+nav.contents ol, nav#landmarks ol, nav#toc ol { list-style: none; padding-left: 0; margin: 0; }
+nav.contents ol ol { padding-left: 1.5em; }
+nav.contents li { margin: 0.45em 0; }
+nav.contents a { text-decoration: none; }
+nav#landmarks { display: none; }

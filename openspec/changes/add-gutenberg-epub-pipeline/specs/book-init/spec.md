@@ -63,9 +63,43 @@ contents, paragraph-length outliers, and a 0-error epubcheck.
 - **WHEN** a detected table of contents lists 22 chapters and the structure contains 21
 - **THEN** the gate report records the mismatch as an issue for that iteration
 
+#### Scenario: Contents out of order
+- **WHEN** the chapters of several stories are in one list, so "Chapter XII" is followed by "Chapter I"
+- **THEN** the gates report a `toc_numbering` error, the review is skipped and the next step is a patch that groups the stories under `structure.works`
+
+### Requirement: Best-practices audit in the loop
+Each loop iteration SHALL render the EPUB from the current `book.yaml`, audit it against the
+EPUB 3 best practices gutenpub follows, and audit the cleaned text for faults `book.yaml` can
+fix (Project Gutenberg text left in the book, a chapter heading printed as a paragraph). Book
+faults SHALL go to the patch step, so the book is adjusted, rebuilt and evaluated again.
+
+#### Scenario: Missed heading fixed and re-evaluated
+- **WHEN** "CHAPTER III" is printed as a paragraph because `book.yaml` lists only two chapters
+- **THEN** the audit reports it with its line, the patch step adds the chapter, and the next iteration rebuilds, audits and reviews the book again before the loop converges
+
+### Requirement: Package faults are gutenpub faults
+Faults in the rendered EPUB package (metadata, table of contents, landmarks, language,
+inline styles, alternative text, heading levels, CSS) SHALL be reported as gutenpub faults
+and SHALL NOT be sent to the LLM.
+
+#### Scenario: Package fault reported, not patched
+- **WHEN** the rendered EPUB lacks required package metadata
+- **THEN** the fault is not sent to the LLM and the verdict is NOT READY, naming it as a gutenpub fault rather than a `book.yaml` problem
+
+### Requirement: Audit hints for the review
+Suspicions that may be correct (a chapter far longer or shorter than the median, a
+transcriber's note kept) and the book's numbers (pages, words, contents entries) SHALL be
+given to the review as hints, with a checklist for a complete, clean, structured and
+described book; the review reports a hint only when the excerpts confirm it.
+
+#### Scenario: Hint given to the review
+- **WHEN** a transcriber's note is kept at the end of the book
+- **THEN** the review input lists it as a hint, and it is not by itself an issue for the patch step
+
 ### Requirement: LLM review uses targeted excerpts
-The LLM review SHALL receive targeted excerpts (chapter openings, removed blocks,
-paragraph-length outliers, borderline heading candidates), not the whole book.
+The LLM review SHALL receive targeted excerpts (the contents as the reader will see them,
+chapter openings, removed blocks, paragraph-length outliers, borderline heading candidates), not
+the whole book, and SHALL be asked to check that the contents read in order.
 
 #### Scenario: Review input bounded
 - **WHEN** a 10,000-line book is reviewed
@@ -90,3 +124,20 @@ issues and the LLM token usage under `books/<slug>/.init/`, and SHALL print a su
 #### Scenario: Inspect a run
 - **WHEN** `init` finishes after 3 iterations
 - **THEN** `.init/` contains three iteration folders and the summary shows total tokens and the remaining issues
+
+### Requirement: One-command pipeline
+`gutenpub make <file.txt>` SHALL run `init` (including the LLM loop and cover search when
+available) and then `build` with validation, keeping an existing `book.yaml` unless `--force`
+is given.
+
+#### Scenario: From text file to EPUB
+- **WHEN** the user runs `gutenpub make gods-of-mars.txt` on a new book
+- **THEN** `books/the-gods-of-mars/` and `build/the-gods-of-mars/the-gods-of-mars.epub` are created and the report shows the EPUBCheck result
+
+#### Scenario: Verdict reported
+- **WHEN** `init` or `make` finishes
+- **THEN** it prints one verdict, also written as the first line of the `book.yaml` header: READY (reviewed by Claude, nothing left), REVIEW NEEDED (Claude reported issues it did not fix), NOT REVIEWED (heuristics only) or NOT READY (gate errors or gutenpub package faults left), and exits with status 3 when NOT READY
+
+#### Scenario: Hand edits kept
+- **WHEN** `books/<slug>/book.yaml` already exists and `--force` is not given
+- **THEN** `make` builds from it without running `init`

@@ -59,7 +59,10 @@ removals.
 
 ### Requirement: Metadata
 The EPUB SHALL include a stable identifier derived from the book, plus title, creator,
-language, source, rights and the cover image declaration.
+language, source, rights and the cover image declaration. The creator SHALL be refined with
+its MARC relator role and, for a personal name, a sort name (`file-as`); an illustrator in
+`meta` SHALL be a contributor with role `ill`. Every content document SHALL say on `<body>`
+whether it is front, body or back matter.
 
 #### Scenario: Stable identifier
 - **WHEN** the same book is built twice
@@ -81,10 +84,39 @@ when it reports any error.
 - **WHEN** epubcheck reports 1 error
 - **THEN** `build` prints the error and exits with a non-zero status
 
+#### Scenario: Contents out of order fail the build
+- **WHEN** a chapter list in `book.yaml` repeats a label or its numbering goes back
+- **THEN** `build` writes the EPUB, reports the contents check error and exits with status 3 (not ready)
+
+#### Scenario: Best-practices audit fails the build
+- **WHEN** the audit of the written EPUB reports an error, such as a page without the book language or a table of contents out of reading order
+- **THEN** `build` reports it and exits with status 3 (not ready); audit warnings and hints are reported without failing
+
 ### Requirement: Build report
-`build` SHALL print a report listing visible-text check warnings, recorded removals,
-validation results and the output file size.
+`build` SHALL print a report listing the best-practices audit (errors, warnings, hints),
+visible-text check warnings, recorded removals, validation results and the output file size.
 
 #### Scenario: Clean build
 - **WHEN** a build has no warnings
 - **THEN** the report shows 0 visible-text warnings, 0 epubcheck errors and the EPUB size
+
+### Requirement: Book typography
+The stylesheet SHALL lay text out for comfortable reading: indented paragraphs separated by
+a small gap, no indent after a heading, scene break or caption, justified and hyphenated text
+with 1.5 line spacing set on `body` only (so the reader's own settings override it), and serif
+headings that inherit the reader's font. Chapter pages SHALL open with a sink, a
+small-caps label, a rule and the title, and the first words of the chapter SHALL be set in
+small caps.
+
+#### Scenario: Chapter opening
+- **WHEN** a chapter page is rendered
+- **THEN** its first paragraph has no indent and starts with a small-caps lead-in
+
+### Requirement: Accessibility metadata
+The package SHALL declare schema.org accessibility metadata (accessMode,
+accessModeSufficient, accessibilityFeature, accessibilityHazard, accessibilitySummary), and
+the cover image SHALL have a text alternative.
+
+#### Scenario: Metadata present
+- **WHEN** a book is built
+- **THEN** content.opf contains the accessibility properties and EPUBCheck reports no errors

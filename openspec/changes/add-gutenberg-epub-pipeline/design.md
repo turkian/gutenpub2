@@ -126,6 +126,85 @@ underneath, and uses a full-page SVG cover page with its own CSS. With no candid
 with `cover: text-only`, it makes a typographic cover. The exact APIs are confirmed by a
 spike before the cover code is written.
 
+### D11. Cover sources and choice (spike results, 2026-12-15)
+- **Wikimedia Commons**: `w/api.php?action=query&generator=search&gsrnamespace=6` with
+  `prop=imageinfo&iiprop=url|size|mime|extmetadata&iiurlwidth=1600`. The licence comes from
+  `extmetadata.License` (`pd`, `cc0`, `cc-by-*`, `cc-by-sa-*`), the artist from `Artist`
+  (HTML, stripped). `iiurlwidth` gives a cover-sized download. Search answers
+  `cirrussearch-too-busy-error` under load: retry with back-off. Results mix in other books,
+  PDF/DjVu scans and thumbnails, so files are filtered (JPEG/PNG, short side ≥ 600 px, title
+  words in the file name or object name).
+- **Museum: the Met** (Open Access, CC0). `public/collection/v1.1/search?q=…&hasImages=true`
+  returns object IDs (the v1 search was retired on 2026-10-01); `v1/objects/{id}` gives
+  `isPublicDomain` (the search filter is ignored, so it is checked per object), `primaryImage`,
+  `artistDisplayName`, `objectURL`. The Art Institute of Chicago was rejected: its search API
+  works, but its IIIF image server answers automated clients with a Cloudflare challenge.
+  Rijksmuseum needs an API key.
+- **Politeness**: one request per second, up to 3 retries with back-off on 429/5xx/too-busy.
+  Wikimedia's robot policy answers 403 to clients without a contact in the User-Agent, so the
+  User-Agent is `gutenpub/<version> (<contact>; ebook cover search) python-httpx/<version>` with
+  the contact taken from `GUTENPUB_CONTACT`. It is never guessed: without it, Commons is skipped
+  and the user is told how to enable it. No browser or curl User-Agent is faked.
+- **Without an LLM**, Met results (keyword matches, not checked visually) are not used; only
+  Commons files whose names match the book are.
+- **Choice**: scans of whole book pages are common (Verne's 1867 Riou edition), and some
+  artworks already show the title (Schoonover's 1918 Gods of Mars cover). The LLM therefore
+  looks at small thumbnails of the candidates and returns the pick, an optional crop box (as
+  fractions) around the illustration, and whether the image already carries the title. Without
+  an LLM, the best-ranked candidate is used uncropped. `book.yaml` stores `cover.crop` and
+  `cover.layout` (`band`: image above a title band; `full`: the image alone, for artworks that
+  show the title).
+
+### D12. Reading design
+Book typography rather than web layout: indented paragraphs with a small gap between them
+(0.6em, chosen after reading on a real reader: without it, paragraphs ran together), no indent
+after a heading, break or caption, justified text with hyphenation and 1.5 line spacing.
+These defaults sit on `body` only, so reader settings override them. Serif headings inherit the
+reader's font. Chapter pages open lower on the page with a small-caps label, a thin rule and
+the title, and the first words of the chapter in small caps (a robust alternative to drop
+caps, which e-readers render unevenly). Scene breaks are centred asterisms. Title, part and
+work pages are centred. No colours or fonts are forced, so night modes and reader fonts work.
+The package carries schema.org accessibility metadata (access modes, features, hazards,
+summary), and the cover image has a text alternative.
+
+### D13. One command
+`gutenpub make <file.txt>` runs `init` (heuristics, LLM loop, cover search and choice) and then
+`build` with EPUBCheck, and prints where the EPUB is. If `books/<slug>/book.yaml` exists, it is
+kept (hand edits win) and only the build runs, unless `--force` is given. `make book SRC=…` in
+the Makefile calls it.
+
+Every run ends with a verdict, because a run that "finished" is not a book that is ready: READY,
+REVIEW NEEDED, NOT REVIEWED or NOT READY, printed last and written as the first header line of
+`book.yaml`. The contents must read in order: a deterministic `toc_numbering` gate (labels repeated
+or numbers going back within one list) is an error, so the loop patches instead of reviewing, and
+`build` refuses such a book (exit 3). The review is also shown the contents outline and asked to
+check it. Found on the Astounding anthology, where five stories' chapters had been flattened.
+
+### D14. Best-practices audit
+The review checks that the book is complete, well made and follows "EPUB 3 Best Practices"
+(Garrish & Gylling) as far as a Gutenberg text allows. Two deterministic passes run in every
+loop iteration and in `build` (`audit.py`):
+
+- the package audit reads the EPUB as rendered from the current `book.yaml`: required metadata
+  (identifier, title, language, `dcterms:modified`), creator role and sort name, source,
+  cover image, accessibility metadata, a navigation document whose contents cover every page
+  with a heading in reading order, landmarks (cover, toc, bodymatter), `epub:type` front/body/
+  back matter on `<body>`, `xml:lang` and `lang` on every page, no `style` attributes, alt text,
+  no skipped or split headings, and CSS without `position: fixed`, `direction`, absolute font
+  sizes or `!important`. Its findings are gutenpub bugs (code `package`): reported, written to
+  the `book.yaml` notes, never sent to the LLM; an error makes the verdict NOT READY;
+- the content audit reads the cleaned book. Sure faults (Project Gutenberg text left in the
+  body, "CHAPTER XII" printed as a paragraph) are issues with a source line, patched like any
+  other, so the loop adjusts `book.yaml`, rebuilds and evaluates again. Suspicions that would
+  make the loop chase false positives (a chapter 4× the median, one under 150 words, a bare
+  numeral, a transcriber's note) are hints given to the review with the book's numbers
+  (pages, words, contents entries); the review confirms them from the excerpts or drops them.
+
+Out of scope for a plain-text source: an NCX (EPUB 2 readers get `meta name="cover"` only),
+footnote markup, page lists and image figures beyond the cover. First run: all five sample books
+passed with 0 errors; the audit's transcriber-note hint found the plain-text file notes kept at
+the end of *Astounding*, now excluded by `body.end`.
+
 ### D10. Stack and layout
 Python with uv; `typer` for the CLI; Pydantic; `regex`; PyYAML (`ruamel.yaml` if keeping
 comments turns out to matter); Pillow; ebooklib, with every page declared as
@@ -157,7 +236,7 @@ tests/ (fixtures cut from the sample books)
 
 ## Open Questions
 
-- Which CC0 museum API to use as the second cover source (Art Institute of Chicago, Met,
-  or Rijksmuseum). The spike decides.
+- ~~Which CC0 museum API to use as the second cover source.~~ Resolved by the spike: the
+  Met (D11).
 - The exact thresholds for paragraph-length outliers. They will be tuned against the
   sample books.

@@ -51,8 +51,9 @@ missing.
 
 ### Requirement: Cover composition
 `build` SHALL compose a portrait cover of 1600×2560 pixels from the chosen image and the
-book's title and author, removing thin uniform borders from the image and never
-upscaling it beyond its own resolution.
+book's title and author, removing thin uniform borders from the image and enlarging it at
+most 2.5 times; when that does not fill the frame, a blurred, darkened copy of the same image
+fills the rest.
 
 #### Scenario: Composed cover
 - **WHEN** a book with an image cover is built
@@ -65,3 +66,17 @@ generate a typographic cover with the title and author and SHALL print a note sa
 #### Scenario: No candidates
 - **WHEN** the search found no acceptable image
 - **THEN** the build produces a text-only cover and the report says the cover is text-only
+
+### Requirement: Visual cover choice
+When an LLM is available, `init` SHALL show it thumbnails of the candidates and record its
+choice, an optional crop box around the illustration, and whether the image already shows the
+title. `build` SHALL apply the crop and, when the image shows the title, use the image alone
+without a title band.
+
+#### Scenario: Page scan cropped
+- **WHEN** the chosen candidate is a scanned book page with an illustration in the middle
+- **THEN** `book.yaml` holds `cover.crop` and the built cover shows only the illustration
+
+#### Scenario: Artwork with its own title
+- **WHEN** the chosen artwork already shows the book's title
+- **THEN** `book.yaml` sets `cover.layout: full` and the cover has no extra title band

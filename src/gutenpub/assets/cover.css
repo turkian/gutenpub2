@@ -1,0 +1,4 @@
+/* Cover page only: height 100% on every page can break pagination. */
+html, body { height: 100%; margin: 0; padding: 0; }
+div.cover { height: 100%; text-align: center; }
+svg { display: block; margin: 0; padding: 0; }

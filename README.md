@@ -1,0 +1,92 @@
+# gutenpub
+
+Turn a Project Gutenberg plain-text file (`.txt`) into a clean, validated EPUB 3 that reads
+like a printed book.
+
+- Removes the Gutenberg header and licence, repeated title pages, plain-text tables of
+  contents and production notes, and lists every removal in the book's colophon.
+- Rebuilds paragraphs, chapters and parts, keeps verse and other line-sensitive text as it is,
+  turns `_text_` into italics, and applies English or French typography (curly quotes, dashes,
+  French spacing).
+- Finds an open-licence cover image (Wikimedia Commons, then the Met) and credits it.
+- Lays the book out with book typography: indented, justified paragraphs, chapter openings with
+  a small-caps lead-in, title and contents pages, and accessibility metadata.
+- Validates every EPUB with EPUBCheck.
+
+Claude (through the Anthropic API) refines the configuration and picks the cover. Without
+credentials, everything still works from heuristics alone.
+
+## Install
+
+You need [uv](https://docs.astral.sh/uv/), Java (for EPUBCheck) and an EPUBCheck jar.
+
+```sh
+uv sync
+pip install --user epubcheck          # provides the EPUBCheck jar; or set EPUBCHECK_JAR=/path/to/epubcheck.jar
+```
+
+For the Claude steps, sign in once with the Anthropic CLI (`ant auth login`), or put a key in
+`.env` (copy `.env.example` to `.env`; it is git-ignored):
+
+```sh
+cp .env.example .env                  # then set ANTHROPIC_API_KEY=...
+```
+
+## One step: `.txt` to EPUB
+
+```sh
+uv run gutenpub make path/to/pg64.txt     # or: make book SRC=path/to/pg64.txt
+```
+
+This drafts `books/<slug>/book.yaml` (heuristics, the Claude refinement loop, cover search)
+and then builds `build/<slug>/<slug>.epub` with a browser preview in `build/<slug>/html/`.
+If `book.yaml` already exists, it is kept and only the build runs; `--force` drafts it again.
+
+## Step by step
+
+```sh
+uv run gutenpub init path/to/pg64.txt     # draft books/the-gods-of-mars/book.yaml (network)
+# review and edit books/the-gods-of-mars/book.yaml
+uv run gutenpub build the-gods-of-mars    # offline: preview + EPUB + EPUBCheck
+```
+
+Useful options: `--no-llm` (heuristics only), `--no-cover` (text-only cover, no network),
+`--max-iterations N`, `--model`, `--no-check` (skip EPUBCheck). `gutenpub schema` prints the
+JSON Schema of `book.yaml`.
+
+## Where things live
+
+```
+books/<slug>/book.txt          the source text, as downloaded
+books/<slug>/book.yaml         what to keep, drop and how to structure it (edit this)
+books/<slug>/cache/cover/      cover candidates and credits.yaml
+books/<slug>/.init/            history of the Claude refinement loop
+build/<slug>/<slug>.epub       the book
+build/<slug>/html/index.html   browser preview
+```
+
+## Settings
+
+| Variable | Default | Use |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | | Claude credentials (or `ant auth login`) |
+| `GUTENPUB_CONTACT` | | a URL or email for the cover search User-Agent; Wikimedia Commons is skipped without it |
+| `GUTENPUB_MODEL` | `claude-opus-5-5` | Claude model |
+| `GUTENPUB_EFFORT` | `high` | Claude effort (`low` to `max`) |
+| `EPUBCHECK_JAR` | found automatically | path to `epubcheck.jar` |
+| `SOURCE_DATE_EPOCH` | now | fixed build date for reproducible EPUBs |
+
+## Documentation
+
+- [docs/book-yaml.md](docs/book-yaml.md): the `book.yaml` format, including covers.
+- [docs/llm-loop.md](docs/llm-loop.md): how the Claude loop works, its costs and history.
+- [docs/typography.md](docs/typography.md): the English and French typography rules.
+- [docs/ebook-preparation-guide.md](docs/ebook-preparation-guide.md): the principles behind it.
+
+## Development
+
+```sh
+make test        # or: uv run pytest -q
+```
+
+Tests never touch the network or the API: HTTP answers are recorded and Claude is scripted.
