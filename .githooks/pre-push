@@ -25,7 +25,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
         *) range="$local_sha --not --remotes=$remote" ;;    # a new branch: what no remote branch has
     esac
     echo "pre-push: scanning $local_ref -> $remote_ref for secrets"
-    if ! gitleaks git --no-banner --redact --log-opts="$range" .; then
+    if ! gitleaks git --no-banner --redact -v --log-opts="$range" .; then
         status=1
     fi
 done
