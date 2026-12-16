@@ -7,6 +7,7 @@ import shutil
 import socket
 import warnings
 import zipfile
+from datetime import UTC, datetime
 
 import pytest
 from conftest import MINI, find_line, make_config
@@ -69,7 +70,7 @@ def test_clean_build_with_epubcheck(tmp_path):
     assert "epubcheck: 0 error(s), 0 fatal, 0 warning(s)" in result.output
     assert "MB)" in result.output and "removals:" in result.output
     assert (tmp_path / "build" / "gods-mini" / "gods-mini.epub").exists()
-    assert (tmp_path / "build" / "gods-mini" / "html" / "index.html").exists()
+    assert not (tmp_path / "build" / "gods-mini" / "html").exists()  # the EPUB only, no browser preview
 
 
 def test_epubcheck_error_fails_the_build(tmp_path, monkeypatch):
@@ -113,13 +114,15 @@ def test_missing_book_yaml(tmp_path):
     assert result.exit_code == 2 and "run `gutenpub init` first" in result.output
 
 
-def test_rebuild_preview_identical(tmp_path):
+def test_rebuild_epub_identical(tmp_path):
     book = make_book(tmp_path)
-    first = build_book(book, tmp_path / "a", check=False)
+    when = datetime(2026, 12, 16, tzinfo=UTC)
+    first = build_book(book, tmp_path / "a", check=False, modified=when)
+    second = build_book(book, tmp_path / "b", check=False, modified=when)
+    assert first.epub.read_bytes() == second.epub.read_bytes()
+    assert sorted(p.name for p in (tmp_path / "a" / "gods-mini").iterdir()) == ["gods-mini.epub"]  # no preview
+    # Without a fixed date, only the package document (its build date) differs.
     second = build_book(book, tmp_path / "b", check=False)
-    files_a = {p.relative_to(first.preview): p.read_bytes() for p in first.preview.rglob("*") if p.is_file()}
-    files_b = {p.relative_to(second.preview): p.read_bytes() for p in second.preview.rglob("*") if p.is_file()}
-    assert files_a == files_b
     with zipfile.ZipFile(first.epub) as a, zipfile.ZipFile(second.epub) as b:
         for name in a.namelist():
             if name != "OEBPS/content.opf":  # carries the build date

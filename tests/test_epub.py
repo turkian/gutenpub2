@@ -1,4 +1,4 @@
-"""HTML pages, preview and EPUB package (spec: book-build)."""
+"""HTML pages and EPUB package (spec: book-build)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from PIL import Image
 
 from gutenpub.cleanup import clean_book
 from gutenpub.config import parse_config
-from gutenpub.epub import asset, book_identifier, epub_files, write_epub, write_preview
+from gutenpub.epub import asset, book_identifier, epub_files, write_epub
 from gutenpub.html import render_book
 from gutenpub.source import Source
 
@@ -72,35 +72,6 @@ def opf_of(files) -> str:
 
 def spine_ids(opf: str) -> list[str]:
     return re.findall(r'<itemref idref="p-([^"]+)"/>', opf)
-
-
-# --------------------------------------------------------------------------- 4.1 preview
-
-
-def test_preview_pages_reachable_in_reading_order(tmp_path, gods, cover_jpeg):
-    config = gods_config(gods)
-    rendered = render(config, gods, "html")
-    write_preview(tmp_path, config.meta, rendered, cover_jpeg)
-    index = (tmp_path / "index.html").read_text()
-    assert 'href="cover.html"' in index
-
-    visited, page = [], "cover"
-    while page:
-        visited.append(page)
-        html = (tmp_path / f"{page}.html").read_text()
-        match = re.search(r'<a rel="next" href="([^"]+)\.html"', html)
-        page = match.group(1) if match else None
-    assert visited == [p.id for p in rendered.pages]
-    assert visited[:5] == ["cover", "gutenberg", "title", "rights", "contents"]
-    assert visited[-2:] == ["licence", "colophon"]
-    assert (tmp_path / "css" / "preview.css").exists() and (tmp_path / "images" / "cover.jpg").exists()
-
-
-def test_preview_navigation_not_in_epub(gods, cover_jpeg):
-    files = epub_files(gods_config(gods).meta, render(gods_config(gods), gods), cover_jpeg, MODIFIED)
-    for name, data in files:
-        assert b'class="browse"' not in data, name
-        assert b"preview.css" not in data, name
 
 
 # --------------------------------------------------------------------------- 4.2 front and back matter
@@ -272,7 +243,6 @@ def test_rebuild_is_byte_identical(tmp_path, gods, cover_jpeg):
     outputs = []
     for run in ("a", "b"):
         config = gods_config(gods)
-        write_preview(tmp_path / run, config.meta, render(config, gods, "html"), cover_jpeg)
         write_epub(tmp_path / run / "book.epub", epub_files(config.meta, render(config, gods), cover_jpeg, MODIFIED))
         outputs.append({p.relative_to(tmp_path / run): p.read_bytes() for p in (tmp_path / run).rglob("*") if p.is_file()})
     assert outputs[0] == outputs[1]

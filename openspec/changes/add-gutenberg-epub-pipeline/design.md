@@ -21,8 +21,8 @@ Gutenberg `.txt` input observed in the samples (`../gutenpub/books/`):
 ## Goals / Non-Goals
 
 **Goals:**
-- `build` is pure: the same `book.txt` + `book.yaml` + cache produce byte-identical HTML
-  (the EPUB differs only in its build date).
+- `build` is pure: the same `book.txt` + `book.yaml` + cache produce a byte-identical EPUB,
+  except for its build date.
 - The LLM is an optional advisor inside `init`. `build` never calls it, and `init`
   without an API key still writes a usable heuristic-only `book.yaml`.
 - Every decision that affects the book can be read and edited in `book.yaml`.
@@ -265,6 +265,13 @@ with a copy (1.E.4: do not remove the full licence), and our books carry that na
   see only the structure, so licence wording cannot be flagged as leftover text.
 - The colophon lists the header and licence as moved to their own pages, not removed. The
   rights page no longer says they were removed.
+
+### D17. No browser preview
+`build` used to write the book a second time as HTML pages (`build/<slug>/html/`, with
+previous/next links and its own stylesheet) for checking in a browser. It was not used:
+books are read and checked as EPUBs. `build` now writes only the EPUB, and the
+determinism check compares two EPUBs built with the same date, which is a stronger test
+than comparing the preview files.
 
 ### D10. Stack and layout
 Python with uv; `typer` for the CLI; Pydantic; `regex`; PyYAML (`ruamel.yaml` if keeping

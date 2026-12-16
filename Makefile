@@ -2,7 +2,7 @@
 #
 #   make book SRC=path/to/book.txt   one step: draft (LLM, cover search) if needed, then build + epubcheck
 #   make init SRC=path/to/book.txt   draft books/<slug>/book.yaml (network, LLM)
-#   make build BOOK=<slug>           HTML preview + EPUB, offline
+#   make build BOOK=<slug>           EPUB, offline
 #   make check BOOK=<slug>           epubcheck on build/<slug>/<slug>.epub
 #   make test                        run the test suite
 #   make clean                       remove build/

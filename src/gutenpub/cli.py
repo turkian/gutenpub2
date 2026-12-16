@@ -201,5 +201,5 @@ def build(
     build_dir: Path = typer.Option(Path("build"), "--build-dir", help="Output folder."),
     check: bool = typer.Option(True, "--check/--no-check", help="Validate the EPUB with EPUBCheck."),
 ) -> None:
-    """Build the HTML preview and the EPUB from books/<slug>/ (offline)."""
+    """Build the EPUB from books/<slug>/ (offline)."""
     _build(books_dir / slug, build_dir, check)

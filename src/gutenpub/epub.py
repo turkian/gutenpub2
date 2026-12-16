@@ -1,4 +1,4 @@
-"""Package rendered pages into an EPUB 3, and write the browser preview.
+"""Package rendered pages into an EPUB 3.
 
 The package is written by hand (OPF, nav, zip) to keep full control over determinism:
 fixed zip timestamps, `mimetype` stored first, every page declared as
@@ -15,7 +15,7 @@ from importlib import resources
 from pathlib import Path
 
 from gutenpub.config import Meta
-from gutenpub.html import NavEntry, Page, Rendered, attr, inline, strings_for, xhtml_document
+from gutenpub.html import NavEntry, Rendered, attr, inline, strings_for, xhtml_document
 
 ZIP_DATE = (1980, 1, 1, 0, 0, 0)
 CONTAINER_XML = (
@@ -187,47 +187,6 @@ def write_epub(path: Path, files: list[tuple[str, bytes]]) -> None:
             info.external_attr = 0o644 << 16
             info.compress_type = zipfile.ZIP_STORED if name == "mimetype" else zipfile.ZIP_DEFLATED
             archive.writestr(info, data)
-
-
-def write_preview(directory: Path, meta: Meta, rendered: Rendered, cover_jpeg: bytes) -> list[Path]:
-    """Browser preview: one .html per page, an index, prev/next links. Returns written files."""
-    s = strings_for(meta.language)
-    (directory / "css").mkdir(parents=True, exist_ok=True)
-    (directory / "images").mkdir(parents=True, exist_ok=True)
-    written = []
-    for name in ("book.css", "cover.css", "preview.css"):
-        target = directory / "css" / name
-        target.write_text(asset(name), encoding="utf-8")
-        written.append(target)
-    (directory / "images" / "cover.jpg").write_bytes(cover_jpeg)
-    written.append(directory / "images" / "cover.jpg")
-
-    pages = rendered.pages
-    preview_css = '<link rel="stylesheet" type="text/css" href="css/preview.css"/>\n'
-    for i, page in enumerate(pages):
-        prev_link = f'<a rel="prev" href="{pages[i - 1].id}.html">← {inline(s["previous"])}</a>' if i else "<span></span>"
-        next_link = (
-            f'<a rel="next" href="{pages[i + 1].id}.html">{inline(s["next"])} →</a>' if i + 1 < len(pages) else "<span></span>"
-        )
-        browse = f'<nav class="browse">{prev_link}<a href="index.html">{inline(s["contents"])}</a>{next_link}</nav>\n'
-        target = directory / f"{page.id}.html"
-        target.write_text(xhtml_document(page, meta.language, "css/", preview_css, browse), encoding="utf-8")
-        written.append(target)
-
-    items = "".join(f'<li><a href="{p.id}.html">{inline(p.title)}</a></li>' for p in pages)
-    index = Page(
-        id="index",
-        title=meta.title,
-        body=(
-            f'<p><a href="{pages[0].id}.html"><img src="images/cover.jpg" alt="{attr(s["cover"])}" '
-            f'style="max-width:12em"/></a></p>\n<h1>{inline(meta.title)}</h1>\n'
-            f'<nav class="contents"><ol>{items}</ol></nav>'
-        ),
-    )
-    target = directory / "index.html"
-    target.write_text(xhtml_document(index, meta.language, "css/", preview_css), encoding="utf-8")
-    written.append(target)
-    return written
 
 
 def build_time() -> datetime:

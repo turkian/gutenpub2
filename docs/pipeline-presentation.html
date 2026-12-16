@@ -176,7 +176,7 @@ seventy columns...
     <div class="arrow">→</div>
     <div class="node pure"><b>gutenpub build</b><small>offline · deterministic</small></div>
     <div class="arrow">→</div>
-    <div class="node file"><b>book.epub</b><small>+ HTML preview</small></div>
+    <div class="node file"><b>book.epub</b><small>validated</small></div>
   </div>
   <div class="grid g3">
     <div class="card acc"><h3><code>init</code> = decide</h3><p>Works out <em>what</em> to keep, drop and how the book is structured. It may use the network and Claude.</p></div>
@@ -365,7 +365,7 @@ seventy columns...
     <div class="node pure"><b>per chapter</b><small>unwrap paragraphs · <code>_x_</code> → <i>i</i> · blocks</small></div><div class="arrow">→</div>
     <div class="node pure"><b>visible-text check</b></div><div class="arrow">→</div>
     <div class="node pure"><b>typography</b><small>en / fr</small></div><div class="arrow">→</div>
-    <div class="node"><b>HTML</b><small>+ preview</small></div><div class="arrow">→</div>
+    <div class="node"><b>XHTML pages</b></div><div class="arrow">→</div>
     <div class="node"><b>EPUB 3</b></div><div class="arrow">→</div>
     <div class="node"><b>audit + EPUBCheck</b></div>
   </div>
@@ -384,8 +384,7 @@ seventy columns...
 books/&lt;slug&gt;/book.yaml          <span class="c"># the decisions + verdict header  ← review &amp; edit this</span>
 books/&lt;slug&gt;/cache/cover/      <span class="c"># cover candidates + credits.yaml</span>
 books/&lt;slug&gt;/.init/iter-NN/    <span class="c"># per-round config, gates, issues, token usage</span>
-build/&lt;slug&gt;/&lt;slug&gt;.epub        <span class="c"># the book</span>
-build/&lt;slug&gt;/html/index.html   <span class="c"># browser preview</span></pre>
+build/&lt;slug&gt;/&lt;slug&gt;.epub        <span class="c"># the book</span></pre>
   <div class="grid g2">
     <div class="card"><h3>Typical commands</h3>
 <pre style="margin:0"><span class="c"># one step</span>
@@ -416,7 +415,7 @@ uv run gutenpub build the-gods-of-mars</pre></div>
     <li><b>Refine</b> it with Claude: plan, then gates → review → patch until it converges.</li>
     <li><b>Find a cover</b>: search open-licence art, let Claude pick and crop.</li>
     <li><b>Review</b> the verdict and the header notes; edit <code>book.yaml</code> if needed.</li>
-    <li><b>Build</b> offline and deterministically: EPUB 3, preview, audit, EPUBCheck.</li>
+    <li><b>Build</b> offline and deterministically: EPUB 3, audit, EPUBCheck.</li>
   </ol>
   <p class="lead" style="margin-top:1.2rem">The LLM is an advisor that writes data. The build is plain, tested Python.</p>
 </section>

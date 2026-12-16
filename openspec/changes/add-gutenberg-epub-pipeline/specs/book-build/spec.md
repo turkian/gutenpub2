@@ -2,8 +2,8 @@
 
 ## Purpose
 
-Produces, offline and deterministically, a browser preview and a valid EPUB 3 from a
-book's source text, its `book.yaml` and its cached assets.
+Produces, offline and deterministically, a valid EPUB 3 from a book's source text, its
+`book.yaml` and its cached assets. The EPUB is the only output: there is no browser preview.
 
 ## ADDED Requirements
 
@@ -15,20 +15,12 @@ book's source text, its `book.yaml` and its cached assets.
 - **THEN** it completes successfully for a book whose `init` has finished
 
 ### Requirement: Deterministic output
-Two builds from the same source, `book.yaml` and cache SHALL produce identical preview
-HTML files and EPUB content documents. Only the build date is allowed to differ.
+Two builds from the same source, `book.yaml` and cache SHALL produce identical EPUB
+content documents. Only the build date is allowed to differ.
 
 #### Scenario: Rebuild
-- **WHEN** `build` runs twice without changes
-- **THEN** the preview HTML files are byte-identical
-
-### Requirement: Browser preview
-`build` SHALL write an HTML preview under `build/<slug>/html/` with an index page and
-previous/next navigation, and that navigation SHALL NOT appear in the EPUB.
-
-#### Scenario: Preview navigation
-- **WHEN** the user opens `build/<slug>/html/index.html`
-- **THEN** they can go through every page in reading order using previous/next links
+- **WHEN** `build` runs twice without changes, with the same build date
+- **THEN** the two EPUB files are byte-identical
 
 ### Requirement: Reading order and front/back matter
 The EPUB spine SHALL be, in order: the cover, the Project Gutenberg page, the title page,

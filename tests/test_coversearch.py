@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import zipfile
+
 import io
 import json
 import shutil
@@ -155,6 +157,11 @@ def test_llm_choice_none_suitable(tmp_path, gods_config):
 # --------------------------------------------------------------------------- book.yaml and build
 
 
+def built_cover(build_root, slug: str) -> bytes:
+    with zipfile.ZipFile(build_root / slug / f"{slug}.epub") as archive:
+        return archive.read("OEBPS/images/cover.jpg")
+
+
 def test_credit_in_config_and_switch_candidate(tmp_path):
     shutil.copyfile(MINI / "gods-mini.txt", tmp_path / "gods.txt")
     result = init_book(tmp_path / "gods.txt", tmp_path / "books", use_llm=False, epubcheck=False,
@@ -166,7 +173,7 @@ def test_credit_in_config_and_switch_candidate(tmp_path):
     assert cover["artist"] and cover["licence"] and cover["source_url"]
     first = build_book(book_dir, tmp_path / "build", check=False)
     assert not first.notes  # not text-only
-    epub_cover = (tmp_path / "build" / book_dir.name / "html" / "images" / "cover.jpg").read_bytes()
+    epub_cover = built_cover(tmp_path / "build", book_dir.name)
 
     # Switch to another cached candidate: replace the picture so the change is visible.
     credits = yaml.safe_load((book_dir / "cache" / "cover" / "credits.yaml").read_text())
@@ -176,7 +183,7 @@ def test_credit_in_config_and_switch_candidate(tmp_path):
                      "artist": other["artist"], "licence": other["licence"], "source_url": other["source_url"]}
     (book_dir / "book.yaml").write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
     build_book(book_dir, tmp_path / "build", check=False)
-    assert (tmp_path / "build" / book_dir.name / "html" / "images" / "cover.jpg").read_bytes() != epub_cover
+    assert built_cover(tmp_path / "build", book_dir.name) != epub_cover
 
 
 # --------------------------------------------------------------------------- composition

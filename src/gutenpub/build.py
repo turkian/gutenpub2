@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
 import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -13,7 +12,7 @@ from gutenpub.blocks import Removal, TextIssue
 from gutenpub.cleanup import clean_book
 from gutenpub.config import load_book_config
 from gutenpub.cover import check_cover_credit, make_cover
-from gutenpub.epub import build_time, epub_files, write_epub, write_preview
+from gutenpub.epub import build_time, epub_files, write_epub
 from gutenpub.epubcheck import CheckResult, run_epubcheck
 from gutenpub.gates import GateIssue, check_numbering
 from gutenpub.html import render_book
@@ -30,7 +29,6 @@ MOVED_TO = {
 class BuildReport:
     slug: str
     epub: Path
-    preview: Path
     text_issues: list[TextIssue]
     removals: list[Removal]
     check: CheckResult | None
@@ -53,7 +51,7 @@ class BuildReport:
         return self.valid and not self.contents and not self.faults
 
     def lines(self) -> list[str]:
-        out = [f"Built {self.epub} ({self.size / 1_000_000:.2f} MB), preview in {self.preview}/index.html"]
+        out = [f"Built {self.epub} ({self.size / 1_000_000:.2f} MB)"]
         out += [f"note: {n}" for n in self.notes]
         out.append(f"contents check: {len(self.contents)} error(s)")
         out += [f"  error: {issue.message}" for issue in self.contents]
@@ -92,12 +90,6 @@ def build_book(book_dir: Path, build_root: Path, *, check: bool = True, modified
     cover_jpeg, note = make_cover(config, book_dir)
 
     out_dir = build_root / slug
-    preview_dir = out_dir / "html"
-    if preview_dir.exists():
-        shutil.rmtree(preview_dir)
-    preview = render_book(config, content, lambda page: f"{page}.html", "images/cover.jpg")
-    write_preview(preview_dir, config.meta, preview, cover_jpeg)
-
     rendered = render_book(config, content, lambda page: f"{page}.xhtml", "../images/cover.jpg")
     epub_path = out_dir / f"{slug}.epub"
     write_epub(epub_path, epub_files(config.meta, rendered, cover_jpeg, modified or build_time()))
@@ -109,7 +101,6 @@ def build_book(book_dir: Path, build_root: Path, *, check: bool = True, modified
     return BuildReport(
         slug=slug,
         epub=epub_path,
-        preview=preview_dir,
         text_issues=content.issues,
         removals=content.removals,
         check=run_epubcheck(epub_path) if check else None,

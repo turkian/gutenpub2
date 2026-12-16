@@ -19,8 +19,8 @@ text. It builds on the lessons in `docs/ebook-preparation-guide.md`.
     or after 5 iterations. It also searches for open-licence cover images and caches
     them. All network access happens here.
   - `gutenpub build <slug>`: offline and deterministic. It applies `book.yaml` to the
-    source text and produces a browser preview (`build/<slug>/html/`) and an EPUB 3
-    validated by epubcheck.
+    source text and produces an EPUB 3 (`build/<slug>/<slug>.epub`) validated by
+    epubcheck.
 - `book.yaml`, a per-book configuration you can edit by hand, with a published schema. It
   is the only thing the LLM may change. Regexes may appear in it as data. The LLM never
   generates code.
@@ -49,7 +49,7 @@ or web UI, and LLM-generated code.
 - `book-cleanup`: turning source text into structured semantic blocks. It covers
   normalising versus removing, the visible-text check, removals with reasons, and the
   typography profiles (`en`, `fr`).
-- `book-build`: the offline `build` command. It produces the HTML preview and the EPUB 3
+- `book-build`: the offline `build` command. It produces the EPUB 3
   (spine, navigation, front and back matter, metadata, stylesheet) and validates it with
   epubcheck.
 - `book-cover`: searching for, caching, choosing and composing the cover from an

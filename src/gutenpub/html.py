@@ -1,9 +1,9 @@
-"""Render the cleaned book into XHTML pages, shared by the browser preview and the EPUB.
+"""Render the cleaned book into the XHTML pages of the EPUB.
 
 Pages are produced in reading order (the EPUB spine): cover, Project Gutenberg credits,
 title page, rights page, contents, front matter, body (work/part divider pages only for
-explicit levels, then chapters), back matter, Project Gutenberg licence, colophon. Internal links are made by a `link` function so the
-same pages work as preview `.html` files and as EPUB `.xhtml` files.
+explicit levels, then chapters), back matter, Project Gutenberg licence, colophon. Internal
+links are made by a `link` function given by the caller.
 """
 
 from __future__ import annotations
@@ -37,8 +37,6 @@ STRINGS = {
         "contents": "Contents",
         "colophon": "About this edition",
         "by": "by",
-        "previous": "Previous",
-        "next": "Next",
         "landmarks": "Landmarks",
         "start": "Start of the book",
         "gutenberg": "Project Gutenberg eBook #{id}",
@@ -83,8 +81,6 @@ STRINGS = {
         "contents": "Table des matières",
         "colophon": "À propos de cette édition",
         "by": "par",
-        "previous": "Précédent",
-        "next": "Suivant",
         "landmarks": "Repères",
         "start": "Début du livre",
         "gutenberg": "Livre numérique Project Gutenberg no {id}",
@@ -497,7 +493,7 @@ def render_book(
 # --------------------------------------------------------------------------- documents
 
 
-def xhtml_document(page: Page, language: str, css_prefix: str, extra_head: str = "", browse: str = "") -> str:
+def xhtml_document(page: Page, language: str, css_prefix: str) -> str:
     lang = attr(language)
     epub_type = f' epub:type="{page.epub_type}"' if page.epub_type else ""
     body_class = f' class="{page.body_class}"' if page.body_class else ""
@@ -511,11 +507,9 @@ def xhtml_document(page: Page, language: str, css_prefix: str, extra_head: str =
         '<meta charset="utf-8"/>\n'
         f"<title>{inline(page.title)}</title>\n"
         f'<link rel="stylesheet" type="text/css" href="{css_prefix}{page.stylesheet}"/>\n'
-        f"{extra_head}"
         "</head>\n"
         f"<body{body_class}>\n"
         f"<section{epub_type}>\n{page.body}\n</section>\n"
-        f"{browse}"
         "</body>\n"
         "</html>\n"
     )

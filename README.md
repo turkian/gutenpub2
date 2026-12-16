@@ -52,7 +52,7 @@ uv run gutenpub make path/to/pg64.txt     # or: make book SRC=path/to/pg64.txt
 ```
 
 This drafts `books/<slug>/book.yaml` (heuristics, the Claude refinement loop, cover search)
-and then builds `build/<slug>/<slug>.epub` with a browser preview in `build/<slug>/html/`.
+and then builds `build/<slug>/<slug>.epub`.
 If `book.yaml` already exists, it is kept and only the build runs; `--force` drafts it again.
 
 Every run ends with a verdict, also written at the top of `book.yaml`: `READY`, `REVIEW NEEDED`
@@ -64,7 +64,7 @@ Every run ends with a verdict, also written at the top of `book.yaml`: `READY`, 
 ```sh
 uv run gutenpub init path/to/pg64.txt     # draft books/the-gods-of-mars/book.yaml (network)
 # review and edit books/the-gods-of-mars/book.yaml
-uv run gutenpub build the-gods-of-mars    # offline: preview + EPUB + EPUBCheck
+uv run gutenpub build the-gods-of-mars    # offline: EPUB + EPUBCheck
 ```
 
 Useful options: `--no-llm` (heuristics only), `--no-cover` (text-only cover, no network),
@@ -95,7 +95,6 @@ books/<slug>/cache/cover/      cover candidates and credits.yaml
 books/<slug>/.init/            history of the Claude refinement loop
                                (books/ and build/ are git-ignored)
 build/<slug>/<slug>.epub       the book
-build/<slug>/html/index.html   browser preview
 ```
 
 ## Settings
