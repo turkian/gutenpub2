@@ -49,6 +49,9 @@ patterns as strings. It never writes code.
 cleanup code, which can't be reproduced or tested, and running generated code is risky.
 When the loop keeps failing on a kind of book, you add a new rule to the library, with
 its keep and drop tests.
+*Extended by change `add-book-rules`:* the line patterns became named rules that a book can
+override or extend in `book.yaml`, and the LLM can look up lines it has not seen (probes, line
+spans), so a book with an unknown heading form no longer needs a library change first.
 
 ### D3. Treat `book.yaml` as untrusted input, checked against a schema
 A typed model (Pydantic) defines the schema and exports it as JSON Schema, which is the

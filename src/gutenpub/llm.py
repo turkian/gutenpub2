@@ -27,6 +27,24 @@ DEFAULT_EFFORT: Effort = "high"
 MAX_TOKENS = 64_000
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
+# Lookups (see lookups.py): an answer that asks for any is answered with their results and asked again.
+LOOKUPS = {
+    "probes": {
+        "type": "array",
+        "description": "Patterns to run on the whole body; their matching lines come back. Empty if none.",
+        "items": {"type": "string"},
+    },
+    "show": {
+        "type": "array",
+        "description": "Source line spans to see. Empty if none.",
+        "items": {
+            "type": "object",
+            "properties": {"first": {"type": "integer"}, "last": {"type": "integer"}},
+            "required": ["first", "last"],
+            "additionalProperties": False,
+        },
+    },
+}
 CONFIG_ANSWER = {
     "type": "object",
     "properties": {
@@ -46,8 +64,9 @@ CONFIG_ANSWER = {
                 "additionalProperties": False,
             },
         },
+        **LOOKUPS,
     },
-    "required": ["book_yaml", "notes", "dismissed"],
+    "required": ["book_yaml", "notes", "dismissed", "probes", "show"],
     "additionalProperties": False,
 }
 REVIEW_ANSWER = {
@@ -83,8 +102,9 @@ REVIEW_ANSWER = {
                 "additionalProperties": False,
             },
         },
+        **LOOKUPS,
     },
-    "required": ["issues", "answers"],
+    "required": ["issues", "answers", "probes", "show"],
     "additionalProperties": False,
 }
 

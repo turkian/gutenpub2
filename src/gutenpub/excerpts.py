@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from gutenpub.analyse import Analysis
 from gutenpub.blocks import BookContent, Paragraph, plain
 from gutenpub.config import BookConfig
+from gutenpub.rules import matching_lines
 from gutenpub.source import Source
 
 REVIEW_BUDGET = 40_000  # characters
@@ -53,6 +54,10 @@ class Budget:
         self.parts.append(text)
         self.size += len(text)
 
+    def extend(self, sections: list[tuple[str, list[str]]]) -> None:
+        for title, lines in sections:
+            self.add(title, lines)
+
     def text(self) -> str:
         tail = f"\n({self.skipped} more excerpt(s) not shown: budget reached)\n" if self.skipped else ""
         return "\n".join(self.parts) + tail
@@ -85,6 +90,30 @@ def contents_outline(content: BookContent) -> list[str]:
 
 CITED_RADIUS = 2
 MAX_CITED = 12
+MAX_RULE_LINES = 20  # matched lines shown for each rule written for the book
+
+
+def rule_matches(config: BookConfig, source: Source) -> list[tuple[str, list[str]]]:
+    """For each rule overridden or added for this book: its reason and the lines it matched."""
+    if config.rules is None:
+        return []
+    body = [(n, source.line(n)) for n in range(config.body.start, config.body.end + 1)]
+    sections = []
+    for item in config.rules.items:
+        if item.origin == "builtin":
+            continue
+        matched = matching_lines(item.to_rule(), body)
+        lines = [
+            f"    reason: {item.reason}",
+            f"    pattern: {item.pattern}",
+            f"    {len(matched)} matching line(s):",
+        ]
+        for n in matched[:MAX_RULE_LINES]:
+            lines += numbered(source, n, n)
+        if len(matched) > MAX_RULE_LINES:
+            lines.append(f"        … {len(matched) - MAX_RULE_LINES} more")
+        sections.append((f"rule {item.id} ({item.origin}) and the lines it matched", lines))
+    return sections
 
 
 def review_excerpts(
@@ -100,6 +129,7 @@ def review_excerpts(
     budget = Budget(limit)
     start, end = config.body.start, config.body.end
     budget.add("contents as the reader will see it", contents_outline(content))
+    budget.extend(rule_matches(config, source))  # each rule written for this book, and its matches
     shown: list[tuple[int, int]] = []
     for first, last in cited:
         if any(a <= first and last <= b for a, b in shown):

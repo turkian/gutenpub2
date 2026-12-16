@@ -27,6 +27,7 @@ from gutenpub.epubcheck import run_epubcheck
 from gutenpub.issues import PIPELINE_CODES, GateIssue
 from gutenpub.package_audit import audit_package
 from gutenpub.pages import render_book
+from gutenpub.rules import library_rule, matching_lines
 from gutenpub.source import Source
 from gutenpub.text import numeral_value
 from gutenpub.validation import validate_against_source
@@ -236,6 +237,28 @@ def check_package(
     return issues, audit.stats
 
 
+def rule_hints(config: BookConfig, source: Source) -> list[str]:
+    """A hint for each override that matches fewer lines than the built-in rule it replaces:
+    a heading the library found may have been lost. It names the first line lost."""
+    if config.rules is None:
+        return []
+    body = [(n, source.line(n)) for n in range(config.body.start, config.body.end + 1)]
+    hints = []
+    for item in config.rules.items:
+        base = library_rule(item.id)
+        if item.origin != "override" or base is None:
+            continue
+        theirs = matching_lines(base, body)
+        ours = set(matching_lines(item.to_rule(), body))
+        if len(ours) < len(theirs):
+            lost = [n for n in theirs if n not in ours] or theirs
+            hints.append(
+                f"line {lost[0]}: rule {item.id} (override) matches {len(ours)} line(s) where the "
+                f"built-in rule matched {len(theirs)}; check that no heading was lost"
+            )
+    return hints
+
+
 def run_gates(
     config: BookConfig, source: Source, *, analysis: Analysis | None = None, epubcheck: bool = True
 ) -> GateReport:
@@ -256,7 +279,7 @@ def run_gates(
     report.issues += check_sections(content)
     book_audit = audit_content(content, source)
     report.issues += book_audit.issues
-    report.hints = book_audit.hints
+    report.hints = [*book_audit.hints, *rule_hints(config, source)]
     package_issues, package_stats = check_package(config, content, epubcheck)
     report.issues += package_issues
     report.stats = {

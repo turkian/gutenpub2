@@ -52,6 +52,13 @@ suspicion, not a fault: report it only if the excerpts confirm it):
 Excerpts (source line numbers on the left; `->` marks what the pipeline made of it):
 {{excerpts}}
 
+If the excerpts include a rule written for this book (`rule ... and the lines it matched`),
+check what it matched: every line it should catch and none it should not. A false heading or a
+missed one is an issue; the fix changes the rule's `pattern`.
+
+If you suspect a missing heading or leftover material the excerpts do not show, look it up
+(`probes`, `show`) and report it with its line number, rather than leaving it open.
+
 For each issue give the source `line` it concerns (0 if none), the `problem`, and the
 `fix` in book.yaml terms.
 
