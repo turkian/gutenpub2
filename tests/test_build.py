@@ -82,6 +82,19 @@ def test_epubcheck_error_fails_the_build(tmp_path, monkeypatch):
     assert "ERROR RSC-005: injected" in result.output
 
 
+def test_report_shows_gutenberg_text_as_moved(tmp_path):
+    report = build_book(make_book(tmp_path), tmp_path / "build", check=False)
+    lines = report.lines()
+    moved = lines.index("moved to pages of their own: 2 passage(s)")
+    assert "Project Gutenberg header (" in lines[moved + 1]
+    assert lines[moved + 1].endswith("-> Project Gutenberg page, after the cover")
+    assert "Project Gutenberg licence and footer (" in lines[moved + 2]
+    assert lines[moved + 2].endswith("-> Project Gutenberg License, at the end")
+    removals = next(line for line in lines if line.startswith("removals:"))
+    assert removals.startswith(f"removals: {len(report.removals) - 2} passage(s)")
+    assert not any("Project Gutenberg header" in line for line in lines[lines.index(removals):])
+
+
 def test_build_without_network(tmp_path, monkeypatch):
     make_book(tmp_path)
 

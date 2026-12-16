@@ -19,6 +19,13 @@ from gutenpub.gates import GateIssue, check_numbering
 from gutenpub.html import render_book
 
 
+# Where Project Gutenberg's own text is shown instead of the body (design D16), by page id.
+MOVED_TO = {
+    "gutenberg": "Project Gutenberg page, after the cover",
+    "licence": "Project Gutenberg License, at the end",
+}
+
+
 @dataclass
 class BuildReport:
     slug: str
@@ -57,9 +64,13 @@ class BuildReport:
         out += [f"  hint: {hint}" for hint in self.hints]
         out.append(f"visible-text check: {len(self.text_issues)} warning(s)")
         out += [f"  warning: {issue}" for issue in self.text_issues]
-        removed = sum(r.count for r in self.removals)
-        out.append(f"removals: {len(self.removals)} passage(s), {removed} non-blank line(s)")
-        out += [f"  {r.describe()}" for r in self.removals]
+        moved = [r for r in self.removals if r.moved_to]
+        if moved:
+            out.append(f"moved to pages of their own: {len(moved)} passage(s)")
+            out += [f"  {r.describe()} -> {MOVED_TO.get(r.moved_to, r.moved_to)}" for r in moved]
+        removed = [r for r in self.removals if not r.moved_to]
+        out.append(f"removals: {len(removed)} passage(s), {sum(r.count for r in removed)} non-blank line(s)")
+        out += [f"  {r.describe()}" for r in removed]
         if self.check is None:
             out.append("epubcheck: skipped")
         elif not self.check.available:
