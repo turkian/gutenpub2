@@ -139,3 +139,9 @@ history off, and its dependency audit is disabled, so the check runs offline. A 
 is intended is silenced on its line with `# aislop-ignore-next-line <rule> -- <reason>`.
 
 Tests never touch the network or the API: HTTP answers are recorded and Claude is scripted.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The books you convert keep their own terms: a
+Project Gutenberg text comes with the Project Gutenberg License, which gutenpub keeps at the end
+of every EPUB it builds.

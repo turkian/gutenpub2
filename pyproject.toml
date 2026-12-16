@@ -3,6 +3,8 @@ name = "gutenpub"
 version = "0.1.0"
 description = "Turn Project Gutenberg plain-text books into clean, well-typeset EPUB 3 files"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "anthropic>=2.21", # beta messages with fallbacks and output_config
