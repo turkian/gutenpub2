@@ -11,6 +11,8 @@
 #     make slop                      aislop: AI-slop patterns, size limits, duplicates (needs Node >= 20)
 #     make coverage                  tests with a branch-coverage floor
 #   make fix                         apply ruff formatting and safe lint fixes
+#   make hooks                       enable the pre-push secret check (gitleaks) in this clone
+#   make secrets                     scan the whole git history for secrets (gitleaks)
 #   make clean                       remove build/
 #
 # Pass options through, e.g. make init SRC=x.txt INIT_ARGS="--force", make book SRC=x.txt MAKE_ARGS="--force"
@@ -24,7 +26,7 @@ INIT_ARGS  ?=
 BUILD_ARGS ?=
 MAKE_ARGS  ?=
 
-.PHONY: book init build check test clean verify format-check lint typecheck slop coverage fix
+.PHONY: book init build check test clean verify format-check lint typecheck slop coverage fix hooks secrets
 
 book:
 	@test -n "$(SRC)" || (echo "usage: make book SRC=path/to/book.txt" && exit 2)
@@ -68,6 +70,14 @@ coverage:
 fix:
 	$(UV) run ruff format src tests
 	$(UV) run ruff check --fix src tests
+
+# Secrets: the pre-push hook scans each push with gitleaks (https://github.com/gitleaks/gitleaks).
+hooks:
+	git config core.hooksPath .githooks
+	@echo "pre-push secret check enabled (needs gitleaks on PATH)"
+
+secrets:
+	gitleaks git --no-banner --redact -v .
 
 clean:
 	rm -rf build/

@@ -1,0 +1,37 @@
+#!/bin/sh
+# Refuses a push whose new commits contain a secret (an API key, a token, a private key...).
+#
+# Git gives this hook one line per ref being pushed: <local ref> <local sha> <remote ref> <remote sha>.
+# Only the commits the remote does not have yet are scanned, with gitleaks, so a push stays fast.
+# Enable once per clone with `make hooks`; scan the whole history with `make secrets`.
+# A false positive: add its fingerprint to .gitleaksignore, or `gitleaks:allow` on its line.
+
+set -eu
+
+remote="$1"
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "pre-push: gitleaks is not installed, so the push is not checked for secrets." >&2
+    echo "  Install it (https://github.com/gitleaks/gitleaks#installing), e.g. 'brew install gitleaks'," >&2
+    echo "  or skip this check once with 'git push --no-verify'." >&2
+    exit 1
+fi
+
+status=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+    case "$local_sha" in *[!0]*) ;; *) continue ;; esac   # a deleted branch: nothing to scan
+    case "$remote_sha" in
+        *[!0]*) range="$remote_sha..$local_sha" ;;          # an update: the new commits only
+        *) range="$local_sha --not --remotes=$remote" ;;    # a new branch: what no remote branch has
+    esac
+    echo "pre-push: scanning $local_ref -> $remote_ref for secrets"
+    if ! gitleaks git --no-banner --redact --log-opts="$range" .; then
+        status=1
+    fi
+done
+
+if [ "$status" -ne 0 ]; then
+    echo "pre-push: secrets found, push refused. Remove them from the commits (rewriting them)," >&2
+    echo "  and revoke any real key that was committed: it is compromised once it is in a commit." >&2
+fi
+exit "$status"

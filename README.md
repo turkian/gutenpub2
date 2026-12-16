@@ -140,6 +140,22 @@ is intended is silenced on its line with `# aislop-ignore-next-line <rule> -- <r
 
 Tests never touch the network or the API: HTTP answers are recorded and Claude is scripted.
 
+### Secrets
+
+A pre-push hook ([.githooks/pre-push](.githooks/pre-push)) scans the commits of each push with
+[gitleaks](https://github.com/gitleaks/gitleaks) and refuses the push if it finds an API key,
+token or private key. Install gitleaks (e.g. `brew install gitleaks`), then enable the hook once
+per clone:
+
+```sh
+make hooks       # git config core.hooksPath .githooks
+make secrets     # scan the whole history, e.g. before making the repository public
+```
+
+Without gitleaks the push is refused with an install hint; `git push --no-verify` skips the
+check once. A false positive is silenced with a `gitleaks:allow` comment on its line, or its
+fingerprint in `.gitleaksignore`. Keys belong in `.env`, which is git-ignored.
+
 ## Licence
 
 The code is under the [MIT licence](LICENSE). The books you convert keep their own terms: a
