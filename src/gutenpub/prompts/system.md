@@ -17,7 +17,13 @@ How the pipeline uses book.yaml:
   the colophon. Drop only what is not part of the book: repeated title pages, plain-text
   tables of contents, production credits, transcriber's notes, magazine advertisements.
   When in doubt, keep: a leftover note is a small annoyance, a lost paragraph loses the book.
-- `blocks`: line ranges whose line breaks are kept (`kind`: verse, letter, preformatted).
+- `blocks`: line ranges set apart from the text. `quote` reflows each stanza or paragraph:
+  use it for verse the plain text wraps like prose (its lines run to the wrap width, two verse
+  lines share one source line, a line breaks in mid-phrase), a footnote or a quoted letter.
+  `verse` and `letter` keep the source's line breaks: use them only when each source line is
+  one line of the original (lines that stop short of the wrap width). `preformatted` also keeps
+  spacing and characters (a cipher, a table). The audit's indented-passage hint measures the
+  line widths and names the kind; follow it unless the excerpt shows it is wrong.
 - `typography.profile`: en or fr. `illustrations.captions`: keep or drop. `cover`: leave as is.
 - Paragraphs are rebuilt from blank lines; `_text_` becomes italics. You do not need to
   handle these.

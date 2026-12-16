@@ -81,7 +81,7 @@ is rebuilt, and the whole check runs again.
 | Finding | Example | What happens |
 |---|---|---|
 | book fault (`leftover`) | "CHAPTER XII" printed as a paragraph; Project Gutenberg text in a chapter | sent to the patch step with its source line |
-| hint | a chapter 4× the median length, or under 150 words; a transcriber's note kept; an indented passage (verse, a song, a letter, a footnote) printed as ordinary paragraphs | given to the review, which must answer it: `accepted` with a reason, or an issue to patch |
+| hint | a chapter 4× the median length, or under 150 words; a transcriber's note kept; an indented passage (verse, a song, a letter, a footnote) printed as ordinary paragraphs, with the block kind its line widths point to: `quote` when its lines run to the wrap width (the plain text wrapped it like prose), `verse` or `letter` when they stop short | given to the review, which must answer it: `accepted` with a reason, or an issue to patch |
 | package fault (`package`) | a page without `lang`, contents out of reading order, an inline `style` | a gutenpub bug: never sent to Claude, listed in `book.yaml`; an error makes the verdict NOT READY |
 
 The review is also given the book's numbers (pages, words in body matter, contents entries,
@@ -109,7 +109,8 @@ Each round is saved in `books/<slug>/.init/iter-NN/`:
 - `book.yaml`: the configuration checked in that round;
 - `gates.json`: the gate report, with the audit's numbers and hints;
 - `issues.json`: gate issues plus the review's issues;
-- `usage.json`: the tokens of that round, Claude's notes and the review's answers.
+- `usage.json`: the tokens of that round (the plan or patch call that wrote its `book.yaml`, and its review;
+  the rounds add up to the total in `summary.yaml`), that call's notes and the review's answers.
 
 `books/<slug>/.init/summary.yaml` holds the rounds, the stop reason, the model, the total tokens, the issues
 left and the dismissed warnings.
@@ -122,6 +123,8 @@ left and the dismissed warnings.
 | Voyage au centre de la Terre | 10,600 | 1 (converged) | 2 | 16,690 | 0 | 9,247 | 3,134 | 38 s |
 | Moby-Dick, first run | 22,000 | 3 (no progress) | 6 | 116,517 | 9,581 | 19,162 | 22,335 | |
 | Moby-Dick, after the D15 fixes | 22,000 | 2 (converged) | 4 | 89,027 | 9,778 | 9,778 | 14,366 | |
+| Moby-Dick, with review answers (2026-12-16) | 22,000 | 3 (converged) | 6 | 121,791 | 10,120 | 20,240 | 25,331 | 4 min 48 s |
+| Moby-Dick, hint names the block kind (2026-12-16) | 22,000 | 2 (converged) | 4 | 91,222 | 10,488 | 10,488 | 16,381 | 2 min 56 s |
 
 That is roughly US$0.10–0.20 for a novel that converges at once, and US$0.70–1 for Moby-Dick. A book that
 needs patches costs about one extra review and patch call per round. The Moby-Dick runs are discussed in the

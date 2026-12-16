@@ -166,6 +166,27 @@ def test_indented_passage_is_a_hint_with_its_lines():
     assert any(h.startswith(f"lines {first}-{first + 4} are indented") for h in hints)
 
 
+def test_indented_hint_says_quote_when_lines_run_to_the_wrap_width():
+    """Verse the plain text wraps like prose (Moby-Dick's hymn): `verse` would keep false breaks."""
+    source, config = hymn_book()
+    hint = next(h for h in audit_content(clean_book(config, source), source).hints if "are indented" in h)
+    assert "run to the wrap width" in hint and "use `quote`" in hint
+
+
+def test_indented_hint_says_verse_when_lines_stop_short():
+    body = ["", "CHAPTER I", "", "The sailors struck up their song as the anchor came home.", ""]
+    body += ["  Farewell and adieu to you,", "  Spanish ladies,", "  Farewell and adieu to you,",
+             "  ladies of Spain!", ""]
+    for k in range(8):
+        body += [f"Ordinary paragraph {k} of the chapter, long enough to read as prose text.", ""]
+    body += ["", "CHAPTER II", "", "More text.", ""]
+    source = synthetic("\n".join(body))
+    chapters = [{"line": source.lines.index(f"CHAPTER {n}") + 1} for n in ("I", "II")]
+    config = make_config(source, structure={"chapters": chapters})
+    hint = next(h for h in audit_content(clean_book(config, source), source).hints if "are indented" in h)
+    assert "stop short of the wrap width" in hint and "`verse`" in hint and "use `quote`" not in hint
+
+
 def test_open_question_reaches_the_review_with_its_lines(tmp_path):
     source, config = hymn_book()
     first = source.lines.index("  The ribs and terrors in the whale, Arched over me a dismal gloom,") + 1

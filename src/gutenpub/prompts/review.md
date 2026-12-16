@@ -57,8 +57,12 @@ For each issue give the source `line` it concerns (0 if none), the `problem`, an
 
 In `answers`, answer every hint above and every open question in the notes, one entry each.
 Start `about` with the source lines it concerns ("lines 2280-2296: hymn"). The `decision` is
-`issue` when you report it in `issues`, or `accepted` when the book is right as it is; give the
-`reason` either way. For an indented passage printed as paragraphs: a `quote` block sets it
-apart and reflows it (verse the plain text wraps like prose, a footnote, a quoted letter);
-`verse` or `letter` keep its line breaks when they are the real ones; `preformatted` keeps its
-spacing (a cipher, a table); leave it as paragraphs only when it is ordinary text.
+`issue` only when you also list the problem in `issues`, or `accepted` when the book is right
+as it is (a hint you judge not a fault, such as a chapter that really is short, is `accepted`);
+give the `reason` either way. For an indented passage printed as paragraphs, choose the block kind
+once, from the line widths the hint gives and the excerpt: `quote` when the lines run to the
+wrap width (the plain text wrapped the verse like prose, so `verse` would keep false breaks
+in mid-phrase), also for a footnote or a quoted letter; `verse` or `letter` only when each
+source line is one line of the original; `preformatted` for spacing that matters (a cipher, a
+table); leave it as paragraphs only when it is ordinary text. Do not report an existing
+`quote` block as needing `verse` when its source lines run to the wrap width.

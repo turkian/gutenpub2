@@ -96,6 +96,10 @@ described book; the review reports a hint only when the excerpts confirm it.
 - **WHEN** a transcriber's note is kept at the end of the book
 - **THEN** the review input lists it as a hint, and it is not by itself an issue for the patch step
 
+#### Scenario: Indented passage hint names the block kind
+- **WHEN** an indented passage is printed as paragraphs and its lines (but each stanza's last) run to the plain text's wrap width
+- **THEN** the hint says its line breaks are the plain text's wrapping and to use a `quote` block; when its lines stop short of the wrap width, the hint says `verse` or `letter` keep them
+
 ### Requirement: Dismissing a wrong warning
 The patch step SHALL be able to dismiss a deterministic warning that is wrong for the book,
 with a reason, instead of changing `book.yaml` to silence it. A dismissed warning SHALL NOT be
@@ -162,7 +166,9 @@ in two consecutive iterations, or after 5 iterations (configurable).
 
 ### Requirement: Iteration history
 `init` SHALL save, for each iteration, the `book.yaml` used, the gate report, the review
-issues and the LLM token usage under `books/<slug>/.init/`, and SHALL print a summary.
+issues and the LLM token usage under `books/<slug>/.init/`, and SHALL print a summary. An
+iteration's usage SHALL count the plan or patch call that wrote its `book.yaml` and its review,
+so the iterations add up to the run's total.
 
 #### Scenario: Inspect a run
 - **WHEN** `init` finishes after 3 iterations

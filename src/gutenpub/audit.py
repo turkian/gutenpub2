@@ -64,6 +64,7 @@ LONG_CHAPTER_MIN_WORDS = 15_000
 SHORT_CHAPTER_WORDS = 150
 INDENTED_SHARE = 0.25  # above this share of indented paragraphs, indentation is the book's normal style
 MAX_INDENTED_HINTS = 8
+FULL_LINE = 0.85  # a line this share of the wrap width long was wrapped by the transcriber, not broken
 
 
 @dataclass
@@ -313,16 +314,37 @@ def indented_passages(content: BookContent, source: Source) -> list[tuple[int, i
     return found
 
 
+def wrap_width(source: Source) -> int:
+    """The width the plain text is wrapped at: the 90th percentile of its non-blank line lengths."""
+    lengths = sorted(len(line.rstrip()) for line in source.lines if line.strip())
+    return lengths[int(0.9 * (len(lengths) - 1))] if lengths else 0
+
+
+def wrapped_like_prose(first: int, last: int, source: Source, width: int) -> bool:
+    """True when the passage's lines (but each stanza's last) run to the wrap width: the line
+    breaks are the transcriber's wrapping, so verse lines run together and `quote` is right."""
+    inner = [len(source.line(n).rstrip()) for n in range(first, last)
+             if source.line(n).strip() and source.line(n + 1).strip()]
+    return bool(inner) and sum(n >= FULL_LINE * width for n in inner) * 2 >= len(inner)
+
+
 def audit_content(content: BookContent, source: Source | None = None) -> Audit:
     """Faults in the cleaned book that book.yaml can fix, and hints for the reviewer."""
     audit = Audit()
     if source is not None:
         passages = indented_passages(content, source)
+        width = wrap_width(source)
         for first, last, path in passages[:MAX_INDENTED_HINTS]:
+            if wrapped_like_prose(first, last, source, width):
+                kind = (f"its lines run to the wrap width ({width} characters), so its line breaks are the "
+                        "plain text's wrapping, not the author's: use `quote`, which reflows each stanza "
+                        "(`verse` would keep the false breaks)")
+            else:
+                kind = (f"its lines stop short of the wrap width ({width} characters), so its line breaks "
+                        "look real: `verse` or `letter` keep them, `preformatted` also keeps the spacing")
             audit.hints.append(f"lines {first}-{last} are indented in the source but printed as ordinary "
                                f"paragraphs in {path}: verse, a song, a footnote, a letter, a cipher? A `blocks` "
-                               "entry sets it apart (`quote` reflows it; `verse`, `letter` and "
-                               "`preformatted` keep its lines)")
+                               f"entry sets it apart; {kind}")
         if len(passages) > MAX_INDENTED_HINTS:
             audit.hints.append(f"{len(passages) - MAX_INDENTED_HINTS} more indented passage(s) are printed as "
                                "ordinary paragraphs")

@@ -12,6 +12,12 @@ Current book.yaml:
 Excerpts of book.txt around the issues, with line numbers:
 {{excerpts}}
 
+When an issue asks for a `blocks` entry, check the kind against the excerpt: `quote` when the
+source lines run to the wrap width (verse wrapped like prose: two verse lines on one source
+line, breaks in mid-phrase), `verse` or `letter` only when each source line is one line of the
+original. If an issue asks for a kind the excerpt contradicts, keep the right kind and say why
+in `notes`, quoting the lines.
+
 A deterministic check can be wrong for a particular book (for example, it misread the plain-text
 contents list). If you are sure a `[warning]` from a deterministic check is wrong, do not change
 book.yaml to silence it: list it in `dismissed` with its `code`, its `line` (0 if none) and the

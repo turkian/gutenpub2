@@ -157,6 +157,12 @@ def test_inspect_a_run(book):
     assert summary["iterations"] == 3 and summary["stop_reason"] == "converged"
     assert summary["usage"]["calls"] == outcome.usage.calls == 6
     assert any(line.startswith("tokens: ") for line in outcome.summary)
+    # Each round counts the call that wrote its book.yaml (plan, then patch) and its review,
+    # so the rounds add up to the run's total.
+    rounds = [json.loads((book_dir / ".init" / f / "usage.json").read_text()) for f in folders]
+    assert [r["calls"] for r in rounds] == [2, 2, 2]
+    for name, total in summary["usage"].items():
+        assert sum(r[name] for r in rounds) == total
 
 
 def test_remaining_issues_in_book_yaml_header(tmp_path):

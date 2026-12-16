@@ -232,6 +232,20 @@ stanza, and the review answers every hint and open question (`accepted` with a r
 issue); a hint left unanswered makes the verdict REVIEW NEEDED. `preformatted` blocks are now
 kept exactly (spacing, underscores, no typography), which fixed Verne's cryptogram columns.
 
+A third redraft (3 iterations, about $1) converged READY on its own: the review answered all six
+hints and every open question, and the patch added the four blocks. One round was spent on
+the kind: the second review asked for `verse` on the songs, and the patch kept `quote`, quoting
+mid-phrase breaks ("deepening down / to doom"). The shared system prompt still described
+`blocks` as keeping line breaks and did not name `quote`. Now the indented-passage hint
+measures the passage against the text's wrap width (90th percentile of line lengths): lines
+that run to it mean the plain text wrapped the verse like prose, and the hint says `quote`;
+shorter lines mean real breaks, and it says `verse` or `letter`. The system, review and patch
+prompts give the same test. Each round's `usage.json` now also counts the plan or patch call
+that wrote its `book.yaml`, so the rounds add up to the run's total. The next redraft chose
+`quote` in the first review and converged READY in 2 iterations (4 calls, about a third fewer
+tokens). It answered the 45-word Chapter 122 hint `issue` while calling it "not a fault"; the
+review prompt now says `issue` only for a problem it also lists in `issues`.
+
 ### D10. Stack and layout
 Python with uv; `typer` for the CLI; Pydantic; `regex`; PyYAML (`ruamel.yaml` if keeping
 comments turns out to matter); Pillow; ebooklib, with every page declared as

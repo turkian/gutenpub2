@@ -175,6 +175,8 @@ def run_loop(
     dismissed: dict[tuple[str, int], str] = {}
     answers: list[dict] = []  # of the last review
     reviewed = False
+    # A round's usage.json counts the call that wrote its book.yaml (plan or patch) and its review.
+    authoring = Usage()
 
     # Plan: the LLM drafts book.yaml from the facts, the heuristic draft and excerpts.
     current = draft
@@ -186,7 +188,7 @@ def run_loop(
                    draft=config_yaml(draft), excerpts=plan_excerpts(analysis)),
             CONFIG_ANSWER,
         )
-        total.add(answer.usage)
+        authoring = answer.usage
         planned, pending = proposal(answer.data, source)
         notes = [str(n) for n in answer.data.get("notes", [])]
         all_notes += [f"plan: {n}" for n in notes]
@@ -202,7 +204,7 @@ def run_loop(
     issues: list[GateIssue] = []
     iteration = 0
     for iteration in range(1, max_iterations + 1):
-        step_usage = Usage()
+        step_usage, authoring = authoring, Usage()
         gates = run_gates(current, source, analysis=analysis, epubcheck=epubcheck)
         # A warning Claude dismissed with a reason is not raised again; it stays listed in book.yaml.
         gate_issues = [i for i in gates.issues if not (dismissible(i) and dismissal_key(i) in dismissed)]
@@ -256,7 +258,7 @@ def run_loop(
                        excerpts=patch_excerpts(source, lines)),
                 CONFIG_ANSWER,
             )
-            total.add(answer.usage)
+            authoring = answer.usage
             patched, pending = proposal(answer.data, source)
             notes = [str(n) for n in answer.data.get("notes", [])]
             accepted, refused = accept_dismissals(answer.data, actionable)
