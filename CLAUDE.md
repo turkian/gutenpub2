@@ -12,3 +12,9 @@ same change whenever you change any of these:
 - the `book.yaml` schema
 
 Check its `book.yaml` example field by field against `src/gutenpub/config.py`.
+
+## Archive OpenSpec changes, then push and open a PR
+
+Before you push a branch, archive the OpenSpec changes it completes (`openspec-archive-change`).
+This syncs their delta specs into `openspec/specs/`. Commit the archive on the same branch.
+Then push the branch and open a pull request into `main`. Never push to `main` directly.
