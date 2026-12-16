@@ -193,19 +193,19 @@ seventy columns...
   <div class="grid g2">
     <div class="card"><h3>1. Never edit the source</h3><p><code>book.txt</code> stays as downloaded. Its SHA-256 is stored in <code>book.yaml</code>; if the text changes, every command refuses to run.</p></div>
     <div class="card"><h3>2. Everything is a line number</h3><p>Headings, removals and blocks all point to lines of the <em>normalised</em> source (BOM removed, LF endings). Heuristics, Claude and the builder share this "line space".</p></div>
-    <div class="card llm"><h3>3. The LLM edits data, never code</h3><p>Claude only returns <code>book.yaml</code>. Regexes are strings, validated for length, compilation, a 50&nbsp;ms timeout and at least one match.</p></div>
+    <div class="card llm"><h3>3. The LLM edits data, never code</h3><p>Claude only returns <code>book.yaml</code>. Regexes, including the book's own heading rules, are strings, validated for length, compilation, a 50&nbsp;ms timeout and at least one match.</p></div>
     <div class="card"><h3>4. Account for every removal</h3><p>Every <code>drop</code> carries a <code>reason</code>. A visible-text check proves that normalising lost no characters.</p></div>
   </div>
 </section>
 
 <!-- 5. Step 1: analyse -->
 <section class="slide">
-  <div class="kicker">Step 1 · <span class="tag pure">pure</span> <code>source.py</code> + <code>analyse.py</code></div>
+  <div class="kicker">Step 1 · <span class="tag pure">pure</span> <code>source.py</code> + <code>analyse.py</code> + <code>rules.py</code></div>
   <h2>Read the text and draft a config with heuristics</h2>
   <ol class="steps">
     <li><b>Normalise and hash</b>: strip the BOM, convert CRLF to LF, number lines from 1, compute the SHA-256.</li>
     <li><b>Parse the header</b>: <code>Title:</code>, <code>Author:</code>, <code>Language:</code>, eBook number, and the body bounds between <code>*** START</code> and <code>*** END</code>.</li>
-    <li><b>Find heading candidates</b>: isolated lines such as <code>CHAPTER I</code>, a lone roman numeral, all-caps titles; keep the longest consistent numbered sequence.</li>
+    <li><b>Find heading candidates</b> with the <b>line rules</b> (<code>heading.chapter_word</code>, <code>heading.roman_alone</code>, …): isolated lines such as <code>CHAPTER I</code>, a lone roman numeral, all-caps titles; keep the longest consistent numbered sequence.</li>
     <li><b>Find the plain-text TOC</b> and use it to name chapters, then drop it.</li>
     <li><b>Spot special blocks</b>: verse (short indented lines), boxed transcriber's notes, illustration markers, anthology "works".</li>
     <li><b>Draft <code>book.yaml</code></b>: <code>draft_config()</code> turns the analysis into a first, valid config.</li>
@@ -218,8 +218,9 @@ seventy columns...
   <div class="kicker">The contract · <code>config.py</code> (Pydantic, strict)</div>
   <h2>What <code>book.yaml</code> looks like</h2>
   <div class="grid g2">
-<pre><span class="k">source:</span>   { file: book.txt, sha256: 0d6b… }
-<span class="k">meta:</span>     { title: The Gods of Mars, language: en, … }
+<pre><span class="k">version:</span>  1
+<span class="k">source:</span>   { file: book.txt, sha256: 0d6b… }
+<span class="k">meta:</span>     { title: The Gods of Mars, author: …, language: en }
 <span class="k">body:</span>     { start: 23, end: 9324 }   <span class="c"># inside the Gutenberg frame</span>
 <span class="k">structure:</span>
   <span class="k">front:</span>
@@ -229,19 +230,26 @@ seventy columns...
       heading_lines: 2        <span class="c"># + "THE PLANT MEN"</span>
       label: Chapter I
       title: The Plant Men
+      rule: heading.chapter_word   <span class="c"># found by a rule (optional)</span>
 <span class="k">drop:</span>
   - lines: [24, 57]
     reason: <span class="s">"repeated title page and plain-text TOC"</span>
   - pattern: <span class="s">'^\s*\[Illustration\]\s*$'</span>
     reason: <span class="s">"illustration marker without caption"</span>
 <span class="k">blocks:</span>   [ { lines: [4410, 4417], kind: verse } ]
-<span class="k">typography:</span> { profile: en }
+<span class="k">rules:</span>                      <span class="c"># new: the book's line rules, recorded by init</span>
+  version: 1                <span class="c"># library rules version</span>
+  items:
+    - { id: heading.chapter_word, kind: heading, origin: builtin, pattern: '…', matches: 22 }
+<span class="k">typography:</span>    { profile: en }
+<span class="k">illustrations:</span> { captions: keep }
 <span class="k">cover:</span>    { mode: image, file: cache/cover/01.jpg, … }</pre>
     <div>
       <ul>
         <li><b>Tree structure</b>: <code>front → works → parts → chapters → back</code>; any level may be omitted (an implicit level makes no page and no menu entry).</li>
         <li><b>Strict schema</b>: unknown keys are errors, reported with their path (<code>structure.chapters[3]</code>).</li>
-        <li>The same schema is exported as <b>JSON Schema</b> and given to Claude as its output contract.</li>
+        <li><b>New in the schema</b>: an optional top-level <code>rules</code> (<code>version</code> + <code>items</code>: <code>id</code>, <code>kind</code>, <code>origin</code>, <code>pattern</code>, <code>reason</code>, <code>matches</code>), and an optional <code>rule</code> field on headings, <code>drop</code> and <code>blocks</code> entries. Each <code>rule</code> must name a rule in <code>rules</code> or in the library, or the config is rejected.</li>
+        <li>The same schema is exported as <b>JSON Schema</b> (<code>gutenpub schema</code>) and given to Claude as its output contract.</li>
         <li><b>Untrusted input</b>: a patch that doesn't parse or doesn't match the source is rejected, and the rejection goes back to Claude as an issue, never a crash.</li>
       </ul>
     </div>
@@ -266,11 +274,45 @@ seventy columns...
     </div>
   </div>
   <div class="grid g3">
-    <div class="card llm"><h3>plan</h3><p>Claude gets analysis facts, the heuristic draft and short excerpts, and returns a whole <code>book.yaml</code>.</p></div>
+    <div class="card llm"><h3>plan</h3><p>Claude gets analysis facts, the heuristic draft and short excerpts, and returns a whole <code>book.yaml</code>. Any step may first ask for <b>lookups</b> (next slide).</p></div>
     <div class="card pure"><h3>gates</h3><p>The book is rendered from the current config and checked deterministically (next slide). Gate errors skip the review and go straight to patch.</p></div>
     <div class="card llm"><h3>review → patch</h3><p>Claude reads <b>targeted excerpts</b> (chapter openings, removed blocks, longest paragraphs, flagged lines) and reports issues by line number; patch fixes them.</p></div>
   </div>
   <p style="color:var(--muted);margin-top:1rem">Why excerpts? A 10k-line novel is ~100k tokens per call. The heuristics already know where the risk is. A typical novel costs US$0.10–0.20 and converges in one round.</p>
+</section>
+
+<!-- 7b. Rules & lookups -->
+<section class="slide">
+  <div class="kicker">Step 2 · <span class="tag llm">LLM</span> <code>rules.py</code> + <code>lookups.py</code> + <code>materialise.py</code></div>
+  <h2>Book rules and lookups: adapting to an unknown layout</h2>
+  <p class="lead">Claude sees excerpts, never the whole book. When a book writes its headings in a form the built-in rules don't know (<code>_1. The Horror in Clay._</code>), two things let it adapt.</p>
+  <div class="grid g2">
+    <div class="card llm"><h3>Lookups: from "I know the text" to "I know the line"</h3>
+      <ul>
+        <li><code>probes</code>: run a pattern on the whole body; get the match count and the first 40 matches, ±2 lines of context</li>
+        <li><code>show</code>: line spans, up to 400 lines a round</li>
+        <li>At most 2 lookup rounds per step; they don't count as iterations</li>
+      </ul>
+      <p style="color:var(--muted)">A heading Claude knows of is found, never guessed.</p>
+    </div>
+    <div class="card llm"><h3>Rules: fix a whole class of lines at once</h3>
+<pre style="margin:0.3em 0"><span class="k">rules:</span>
+  <span class="k">version:</span> 1
+  <span class="k">items:</span>
+    - id: heading.number_alone
+      kind: heading
+      origin: override   <span class="c"># builtin · override · added</span>
+      pattern: <span class="s">'^\s*_?(?P&lt;num&gt;\d{1,3})\.\s+…'</span>
+      reason: <span class="s">centred italic headings</span>
+      matches: 3</pre>
+      <p>Kinds: <code>heading</code>, <code>drop</code>, <code>block</code>.</p>
+    </div>
+  </div>
+  <ul style="margin-top:1rem">
+    <li>Rules <b>only select lines</b> and run <b>in <code>init</code> only</b>. Their matches are written as plain line numbers with a <code>rule:</code> field, so <code>build</code> is unchanged.</li>
+    <li>When the rules change, entries with <code>rule:</code> are regenerated from the matches; entries written by hand or by Claude are kept. Built-in rule entries always come from the current library, so a retyped pattern cannot drift.</li>
+    <li>The review is shown what each book rule matched. An override that matches less than the built-in rule it replaces raises a hint the review must answer.</li>
+  </ul>
 </section>
 
 <!-- 8. Gates & audit -->
@@ -294,7 +336,7 @@ seventy columns...
       <table>
         <tr><th>Finding</th><th>Example</th><th>Goes to</th></tr>
         <tr><td><b>fault</b></td><td>"CHAPTER XII" printed as a paragraph</td><td>patch, with its source line</td></tr>
-        <tr><td><b>hint</b></td><td>chapter 4× median length; indented passage set as prose</td><td>review, which must answer <code>accepted</code> or <code>issue</code></td></tr>
+        <tr><td><b>hint</b></td><td>chapter 4× median length; indented passage set as prose; an override rule matching fewer lines</td><td>review, which must answer <code>accepted</code> or <code>issue</code></td></tr>
         <tr><td><b>package</b></td><td>a page without <code>lang</code></td><td>never to Claude: a gutenpub bug</td></tr>
       </table>
     </div>
@@ -399,7 +441,8 @@ uv run gutenpub build the-gods-of-mars</pre></div>
         <li><code>--no-llm</code>: heuristics only</li>
         <li><code>--no-cover</code>: typographic cover, no network</li>
         <li><code>--max-iterations N</code>, <code>--model</code></li>
-        <li><code>--force</code>: redraft an existing <code>book.yaml</code></li>
+        <li><code>--force</code>: redraft an existing <code>book.yaml</code>, with its recorded rules</li>
+        <li><code>--refresh-rules</code>: with <code>--force</code>, take the library's current built-in rules (keeps overrides and added rules)</li>
         <li><code>gutenpub cover &lt;slug&gt;</code>: redo only the cover</li>
       </ul>
     </div>
@@ -412,7 +455,7 @@ uv run gutenpub build the-gods-of-mars</pre></div>
   <h2 style="font-size:clamp(2rem,3.6vw,3rem)">Decide once, build forever</h2>
   <ol class="steps" style="max-width:52em">
     <li><b>Analyse</b> the text with heuristics and draft <code>book.yaml</code>.</li>
-    <li><b>Refine</b> it with Claude: plan, then gates → review → patch until it converges.</li>
+    <li><b>Refine</b> it with Claude: plan, then gates → review → patch until it converges. Claude can look lines up and adapt the book's rules.</li>
     <li><b>Find a cover</b>: search open-licence art, let Claude pick and crop.</li>
     <li><b>Review</b> the verdict and the header notes; edit <code>book.yaml</code> if needed.</li>
     <li><b>Build</b> offline and deterministically: EPUB 3, audit, EPUBCheck.</li>
