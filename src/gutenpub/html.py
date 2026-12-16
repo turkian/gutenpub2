@@ -1,8 +1,8 @@
 """Render the cleaned book into XHTML pages, shared by the browser preview and the EPUB.
 
-Pages are produced in reading order (the EPUB spine): cover, title page, rights page,
-contents, front matter, body (work/part divider pages only for explicit levels, then
-chapters), back matter, colophon. Internal links are made by a `link` function so the
+Pages are produced in reading order (the EPUB spine): cover, Project Gutenberg credits,
+title page, rights page, contents, front matter, body (work/part divider pages only for
+explicit levels, then chapters), back matter, Project Gutenberg licence, colophon. Internal links are made by a `link` function so the
 same pages work as preview `.html` files and as EPUB `.xhtml` files.
 """
 
@@ -24,6 +24,7 @@ from gutenpub.blocks import (
     Section,
 )
 from gutenpub.config import BookConfig
+from gutenpub.gutenberg import LICENCE_URL, SHOWN_FIELDS, GutenbergMatter
 from gutenpub.typography import PROFILES
 
 COVER_SIZE = (1600, 2560)
@@ -44,9 +45,24 @@ STRINGS = {
         "rights_text": (
             "The text of this book is in the public domain in the United States. It comes from "
             "Project Gutenberg{ebook}.",
-            "This is not an official Project Gutenberg edition: the Project Gutenberg header and "
-            "licence were removed, and the layout was rebuilt for e-readers. Made for personal reading.",
+            "This is not an official Project Gutenberg edition: the layout was rebuilt for e-readers. "
+            "Made for personal reading.",
         ),
+        "pg_page": "Project Gutenberg",
+        "pg_lead": "This book comes from Project Gutenberg, the oldest digital library, made by volunteers.",
+        "pg_fields": {
+            "title": "Title", "author": "Author", "translator": "Translator", "editor": "Editor",
+            "illustrator": "Illustrator", "original publication": "Original publication",
+            "release date": "Release date", "updated": "Most recently updated", "ebook": "eBook",
+            "credits": "Produced by",
+        },
+        "pg_licence_link": "The full Project Gutenberg License is at the end of this book.",
+        "pg_licence_online": "The full Project Gutenberg License is online at {url}.",
+        "pg_thanks": "Thank you to the volunteers who transcribed and proofread this text.",
+        "pg_licence": "The Project Gutenberg License",
+        "moved": "Kept on pages of their own: {pages}.",
+        "moved_gutenberg": "the Project Gutenberg credits, after the cover",
+        "moved_licence": "the Project Gutenberg License, at the end of the book",
         "cover_credit": "Cover image: {work}{artist}, {licence}. Source: {url}",
         "cover_text": "Cover: typographic, generated for this edition.",
         "cover_alt": "Cover of {title} by {author}",
@@ -75,10 +91,25 @@ STRINGS = {
         "rights_text": (
             "Le texte de ce livre est dans le domaine public aux États-Unis. Il provient du "
             "Project Gutenberg{ebook}.",
-            "Ceci n’est pas une édition officielle du Project Gutenberg : l’en-tête et la licence du "
-            "Project Gutenberg ont été retirés, et la mise en page a été refaite pour les liseuses. "
-            "Édition pour lecture personnelle.",
+            "Ceci n’est pas une édition officielle du Project Gutenberg : la mise en page a été refaite "
+            "pour les liseuses. Édition pour lecture personnelle.",
         ),
+        "pg_page": "Project Gutenberg",
+        "pg_lead": "Ce livre provient du Project Gutenberg, la plus ancienne bibliothèque numérique, "
+                   "faite par des bénévoles.",
+        "pg_fields": {
+            "title": "Titre", "author": "Auteur", "translator": "Traduction", "editor": "Édition",
+            "illustrator": "Illustrations", "original publication": "Publication originale",
+            "release date": "Date de publication", "updated": "Dernière mise à jour", "ebook": "Livre numérique",
+            "credits": "Réalisation",
+        },
+        "pg_licence_link": "La licence complète du Project Gutenberg figure à la fin de ce livre.",
+        "pg_licence_online": "La licence complète du Project Gutenberg est en ligne : {url}.",
+        "pg_thanks": "Merci aux bénévoles qui ont transcrit et relu ce texte.",
+        "pg_licence": "Licence du Project Gutenberg",
+        "moved": "Conservés sur des pages à part : {pages}.",
+        "moved_gutenberg": "les crédits du Project Gutenberg, après la couverture",
+        "moved_licence": "la licence du Project Gutenberg, à la fin du livre",
         "cover_credit": "Image de couverture : {work}{artist}, {licence}. Source : {url}",
         "cover_text": "Couverture typographique, créée pour cette édition.",
         "cover_alt": "Couverture de {title}, de {author}",
@@ -213,6 +244,62 @@ def heading_html(section: Section, tag: str = "h1") -> str:
     return ""
 
 
+# --------------------------------------------------------------------------- Project Gutenberg
+
+ENGLISH = ' lang="en" xml:lang="en"'  # the notice and licence keep Project Gutenberg's English wording
+
+
+def _linked(text: str, phrase: str, href: str) -> str:
+    """Escape `text` and link the first occurrence of `phrase`."""
+    before, found, after = text.partition(phrase)
+    if not found:
+        return inline(text)
+    return f'{inline(before)}<a href="{attr(href)}">{inline(phrase)}</a>{inline(after)}'
+
+
+def gutenberg_page_body(pg: GutenbergMatter, meta, s: dict, licence_href: str | None) -> str:
+    """Page 2: who made the text, and the licence sentence of paragraph 1.E.1, word for word."""
+    labels = s["pg_fields"]
+    rows = [("title", inline(meta.title)), ("author", inline(meta.author))]
+    rows += [(key, inline(pg.fields[key])) for key in SHOWN_FIELDS if key in pg.fields and key != "updated"]
+    if "updated" in pg.fields:
+        at = next((i for i, (k, _) in enumerate(rows) if k == "release date"), len(rows) - 1) + 1
+        rows.insert(at, ("updated", inline(pg.fields["updated"])))
+    if meta.gutenberg_id:
+        url = f"https://www.gutenberg.org/ebooks/{meta.gutenberg_id}"
+        at = next((i for i, (k, _) in enumerate(rows) if k == "credits"), len(rows))
+        rows.insert(at, ("ebook", f'<a href="{attr(url)}">#{meta.gutenberg_id}</a>'))
+    fields = "".join(f"<dt>{inline(labels[k])}</dt><dd>{v}</dd>" for k, v in rows)
+    notice = _linked(pg.use_notice, "Project Gutenberg License", licence_href or LICENCE_URL)
+    notice = notice.replace("www.gutenberg.org.", '<a href="https://www.gutenberg.org/">www.gutenberg.org</a>.', 1)
+    where = s["pg_licence_link"] if licence_href else s["pg_licence_online"].format(url=LICENCE_URL)
+    if licence_href:
+        where = f'<a href="{attr(licence_href)}">{inline(where)}</a>'
+    else:
+        where = inline(where)
+    return "\n".join([
+        f"<h1>{inline(s['pg_page'])}</h1>",
+        f"<p>{inline(s['pg_lead'])}</p>",
+        f'<dl class="pg-fields">{fields}</dl>',
+        f'<blockquote class="pg-notice"{ENGLISH}><p>{notice}</p></blockquote>',
+        f"<p>{where}</p>",
+        f'<p class="thanks">{inline(s["pg_thanks"])}</p>',
+    ])
+
+
+def licence_page_body(pg: GutenbergMatter, s: dict) -> str:
+    """The licence as the source gives it: paragraphs joined, wording untouched."""
+    out = []
+    for block in pg.licence:
+        if block.kind == "heading":
+            out.append("<h2>" + "<br/>".join(inline(t) for t in block.text.split("\n")) + "</h2>")
+        elif block.kind == "quote":
+            out.append(f"<blockquote><p>{inline(block.text)}</p></blockquote>")
+        else:
+            out.append(f"<p>{inline(block.text)}</p>")
+    return f"<h1>{inline(s['pg_licence'])}</h1>\n<div class=\"licence-text\"{ENGLISH}>\n" + "\n".join(out) + "\n</div>"
+
+
 # --------------------------------------------------------------------------- pages
 
 
@@ -289,6 +376,12 @@ def render_book(
         )
     )
 
+    pg = content.gutenberg
+    licence_href = link("licence") if pg and pg.licence else None
+    if pg:
+        pages.append(Page(id="gutenberg", title=s["pg_page"], epub_type="credits", body_class="gutenberg",
+                          body=gutenberg_page_body(pg, meta, s, licence_href)))
+
     title_lines = [f'<h1 class="book-title">{inline(meta.title)}</h1>']
     if meta.subtitle:
         title_lines.append(f'<p class="subtitle">{inline(meta.subtitle)}</p>')
@@ -360,13 +453,22 @@ def render_book(
     for section in content.back:
         add_section(section, toc)
 
+    if pg and pg.licence:
+        pages.append(Page(id="licence", title=s["pg_licence"], body_class="licence",
+                          body=licence_page_body(pg, s)))
+        toc.append(NavEntry(s["pg_licence"], "licence"))
+
     # Colophon.
     profile = PROFILES[config.typography_profile]
-    removed_lines = sum(r.count for r in content.removals)
+    removed = [r for r in content.removals if not r.moved_to]
+    removed_lines = sum(r.count for r in removed)
     colophon = [f"<p>{inline(s['colophon_text'].format(ebook=ebook))}</p>"]
-    colophon.append(f"<p>{inline(s['removals'].format(count=len(content.removals), lines=removed_lines))}</p>")
+    moved = [s[f"moved_{r.moved_to}"] for r in content.removals if r.moved_to]
+    if moved:
+        colophon.append(f"<p>{inline(s['moved'].format(pages='; '.join(moved)))}</p>")
+    colophon.append(f"<p>{inline(s['removals'].format(count=len(removed), lines=removed_lines))}</p>")
     reasons: dict[str, int] = {}
-    for removal in content.removals:
+    for removal in removed:
         reasons[removal.reason] = reasons.get(removal.reason, 0) + removal.count
     colophon.append("<ul>" + "".join(f"<li>{inline(r)} ({n})</li>" for r, n in reasons.items()) + "</ul>")
     colophon.append(

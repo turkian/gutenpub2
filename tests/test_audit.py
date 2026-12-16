@@ -63,7 +63,7 @@ def faults(files) -> list[str]:
 def test_gutenpub_package_follows_the_best_practices(package):
     audit = audit_package(package)
     assert audit.issues == []
-    assert audit.stats["contents_entries"] == 4  # three chapters and the colophon
+    assert audit.stats["contents_entries"] == 5  # three chapters, the licence and the colophon
     assert audit.stats["words_in_body_matter"] > 30
 
 

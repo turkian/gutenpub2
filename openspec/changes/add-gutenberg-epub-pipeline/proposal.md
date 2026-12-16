@@ -24,7 +24,8 @@ text. It builds on the lessons in `docs/ebook-preparation-guide.md`.
 - `book.yaml`, a per-book configuration you can edit by hand, with a published schema. It
   is the only thing the LLM may change. Regexes may appear in it as data. The LLM never
   generates code.
-- A tested library of cleanup rules: strip the Gutenberg header and licence, rebuild
+- A tested library of cleanup rules: separate the Gutenberg header and licence from the body (the header becomes a
+  Project Gutenberg credits page, the licence a back-matter page), rebuild
   paragraphs from hard-wrapped lines, convert `_italics_`, detect headings and structure,
   make deliberate removals (each with a reason), and apply typography profiles for each
   language.

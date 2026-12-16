@@ -31,9 +31,11 @@ previous/next navigation, and that navigation SHALL NOT appear in the EPUB.
 - **THEN** they can go through every page in reading order using previous/next links
 
 ### Requirement: Reading order and front/back matter
-The EPUB spine SHALL be, in order: the cover, the title page, the rights page, a short
-contents page, the body (part divider pages only for explicit parts, then chapters), and
-the colophon.
+The EPUB spine SHALL be, in order: the cover, the Project Gutenberg page, the title page,
+the rights page, a short contents page, the front matter, the body (part divider pages only
+for explicit parts, then chapters), the back matter, the Project Gutenberg licence, and the
+colophon. The Project Gutenberg pages are left out for a source that does not come from
+Project Gutenberg.
 
 #### Scenario: Novel without parts
 - **WHEN** the book has an implicit work and no parts
@@ -47,9 +49,31 @@ order, and SHALL omit implicit levels.
 - **WHEN** the book has 2 parts of 10 chapters each
 - **THEN** the reader menu shows 2 entries, each with 10 nested chapters
 
+### Requirement: Project Gutenberg credits page
+When the source's header names Project Gutenberg, the page after the cover SHALL credit it,
+typeset from the header: title, author, release date, eBook number with its link, and the
+header's `Credits:` (the volunteers who produced the text). It SHALL show the licence
+sentence of paragraph 1.E.1 word for word, as the source gives it, linked to the licence
+page, or to https://www.gutenberg.org/license when the source has no licence.
+
+#### Scenario: Volunteers credited
+- **WHEN** the header says `Credits: Greg Weeks, David Wilson and the Online Distributed Proofreading Team`
+- **THEN** page 2 of the EPUB names them, with the eBook number and the 1.E.1 sentence
+
+### Requirement: Project Gutenberg licence page
+The source text after the body (from the `*** END OF` marker to the end of the file) SHALL
+be a back-matter page listed in the contents. Its paragraphs are reflowed, its wording is
+kept exactly, and no typography profile is applied to it.
+
+#### Scenario: Full licence included
+- **WHEN** the source ends with the full Project Gutenberg licence
+- **THEN** the licence page contains "THE FULL PROJECT GUTENBERG LICENSE" and every
+  numbered section of it, and the contents link to it
+
 ### Requirement: Rights and colophon content
 The rights page SHALL state that the text is in the public domain from Project Gutenberg
-(with the ebook number when known) and SHALL credit the cover image. The colophon SHALL
+(with the ebook number when known) and SHALL credit the cover image. It SHALL NOT say that
+the Project Gutenberg header or licence was removed. The colophon SHALL
 describe how the edition was made, the typography profile, and the number of recorded
 removals.
 

@@ -73,6 +73,7 @@
 - [x] 10.7 Apply the Moby-Dick lessons: contents entries wrapped onto two lines and long contents lists dropped whole, warnings dismissed with a reason by the patch step (listed in `book.yaml` and the verdict), heuristic notes left out once Claude reviewed the book, plan/patch notes and cited lines passed to every review, and the indented-passage hint. Verify the false-warning-dismissed, dismissal-refused, verse-question-answered and stale-draft-notes scenarios.
 - [x] 10.8 Add the `quote` block kind (set apart, reflowed per stanza), keep `preformatted` blocks exactly, and have the review answer every hint and open question (answers in `book.yaml`, an unanswered hint makes the verdict REVIEW NEEDED). Set the blocks of Moby-Dick (hymn, songs, footnote) and Verne (cryptograms, inscription, footnotes). Verify the quote, cipher and hint-answer scenarios.
 - [x] 10.9 Name the block kind in the indented-passage hint from the line widths (`quote` when the lines run to the wrap width), give the same test in the system, review and patch prompts, and count the plan or patch call in each round's `usage.json`.
+- [x] 10.10 Keep Project Gutenberg's credits and licence (D16): a credits page after the cover, the full licence as back matter linked from it and listed in the contents, the rights page and colophon reworded. Verify the volunteers-credited and full-licence-included scenarios, and rebuild the five sample books with 0 EPUBCheck errors and 0 audit errors.
 
 ## 9. Integration on the sample books
 

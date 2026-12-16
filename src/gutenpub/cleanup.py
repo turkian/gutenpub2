@@ -26,6 +26,7 @@ from gutenpub.blocks import (
     TextIssue,
 )
 from gutenpub.config import BookConfig, NodeRef, check_pattern, heading_line_numbers, iter_nodes
+from gutenpub.gutenberg import gutenberg_matter
 from gutenpub.source import Source
 
 BREAK_RE = regex.compile(r"^\s*(?:(?:\*\s*){3,}|(?:-\s*){4,}|(?:[—–]\s*){2,}|(?:~\s*){3,}|(?:#\s*){3,})$")
@@ -359,6 +360,13 @@ def clean_book(config: BookConfig, source: Source, *, apply_typography: bool = T
     removals.add_lines(source, builder.illustration_markers, "illustration marker without caption")
     removals.add_lines(source, builder.dropped_captions, "illustration caption (illustrations.captions: drop)")
     content = BookContent(front=front, works=works, back=back, removals=removals.log)
+    content.gutenberg = gutenberg_matter(config, source)
+    if content.gutenberg:
+        for removal in removals.log:
+            if removal.first == 1 and removal.last == config.body.start - 1:
+                removal.moved_to = "gutenberg"
+            elif removal.first == config.body.end + 1 and removal.last == source.line_count and content.gutenberg.licence:
+                removal.moved_to = "licence"
     content.issues = check_visible_text(content, source, removals)
     if apply_typography:
         typography.apply_profile(content, config.typography_profile)

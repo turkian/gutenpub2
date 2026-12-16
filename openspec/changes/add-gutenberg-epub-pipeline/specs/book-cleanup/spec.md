@@ -24,12 +24,14 @@ numbering.
 - **THEN** line 1 starts with the header text and no line ends with a carriage return
 
 ### Requirement: Gutenberg boilerplate removal
-Cleanup SHALL drop everything outside the body bounds given in `book.yaml` (header and
-licence) and SHALL list this removal in the build report.
+Cleanup SHALL keep everything outside the body bounds given in `book.yaml` (header and
+licence) out of the book's text and SHALL list it in the build report. The header and the
+licence are shown on their own pages instead (see book-build).
 
-#### Scenario: Licence removed
+#### Scenario: Licence kept out of the text
 - **WHEN** the body ends at the `*** END OF` marker
-- **THEN** no text from the Project Gutenberg licence appears in the output
+- **THEN** no text from the Project Gutenberg licence appears in a front, body or back section
+  built from the structure; it appears only on the licence page
 
 ### Requirement: Paragraph reconstruction
 Cleanup SHALL join hard-wrapped lines into paragraphs, splitting on blank lines, and SHALL

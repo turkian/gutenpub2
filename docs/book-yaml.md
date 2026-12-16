@@ -87,7 +87,7 @@ cover:
 |---|---|
 | `source` | Source file name (relative to the book folder) and the SHA-256 of its normalised text. |
 | `meta` | `title`, `author`, `language` are required; `subtitle`, `gutenberg_id`, `release_date`, `illustrator` are optional. |
-| `body` | `start` and `end`, the first and last lines of the book itself. Anything outside them (Gutenberg header, licence) is removed. |
+| `body` | `start` and `end`, the first and last lines of the book itself. Anything outside them (Gutenberg header, licence) is kept out of the text: `build` turns the header into the Project Gutenberg credits page after the cover, and the licence into a page at the end of the book. |
 | `structure` | The heading tree, in reading order: `front`, then `works` (or the shorthand `parts` / `chapters`), then `back`. |
 | `drop` | Deliberate removals, given either as `lines: [first, last]` or as `pattern` (optionally limited by `within: [first, last]`), each with a `reason`. |
 | `blocks` | Line ranges set apart from the text. `verse` and `letter` keep their line breaks and indentation; `preformatted` keeps everything exactly (a cipher, a table: spacing, underscores, no typography changes); `quote` reflows each blank-separated group into a paragraph (verse or a footnote that the plain text wraps like prose). |

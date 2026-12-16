@@ -3,7 +3,9 @@
 Turn a Project Gutenberg plain-text file (`.txt`) into a clean, validated EPUB 3 that reads
 like a printed book.
 
-- Removes the Gutenberg header and licence, repeated title pages, plain-text tables of
+- Credits Project Gutenberg and its volunteers on the page after the cover, and keeps the full
+  Project Gutenberg licence at the end of the book.
+- Removes repeated title pages, plain-text tables of
   contents and production notes, and lists every removal in the book's colophon.
 - Rebuilds paragraphs, chapters and parts, keeps verse and other line-sensitive text as it is,
   turns `_text_` into italics, and applies English or French typography (curly quotes, dashes,

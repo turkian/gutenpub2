@@ -246,6 +246,26 @@ that wrote its `book.yaml`, so the rounds add up to the run's total. The next re
 tokens). It answered the 45-word Chapter 122 hint `issue` while calling it "not a fault"; the
 review prompt now says `issue` only for a problem it also lists in `issues`.
 
+### D16. Crediting Project Gutenberg
+The Gutenberg header and licence used to be dropped, with a one-line credit on the rights
+page. They are now kept, for two reasons: the volunteers who transcribed and proofread the
+text deserve the credit, and the licence asks for it. Paragraph 1.E.1 requires its licence
+sentence, with access to the full licence, wherever the Project Gutenberg name is associated
+with a copy (1.E.4: do not remove the full licence), and our books carry that name.
+
+- Page 2, right after the cover: a typeset credits page built from the header (title,
+  author, release date, eBook number and link, `Credits:`), with the 1.E.1 sentence word for
+  word as the source gives it, linked to the licence page. A typeset page rather than the
+  header verbatim: it reads like the rest of the book.
+- The licence: a back-matter page before the colophon, in the contents. Paragraphs are
+  reflowed but the text is not touched, and no typography profile is applied: it is a legal
+  text.
+- Both pages are read by `build` from `book.txt` (the lines outside `body`), so `book.yaml`
+  gains nothing and earlier configs build unchanged. The text check and the content audit
+  see only the structure, so licence wording cannot be flagged as leftover text.
+- The colophon lists the header and licence as moved to their own pages, not removed. The
+  rights page no longer says they were removed.
+
 ### D10. Stack and layout
 Python with uv; `typer` for the CLI; Pydantic; `regex`; PyYAML (`ruamel.yaml` if keeping
 comments turns out to matter); Pillow; ebooklib, with every page declared as

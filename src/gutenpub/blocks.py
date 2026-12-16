@@ -8,7 +8,10 @@ them into <i>...</i> after escaping.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from gutenpub.gutenberg import GutenbergMatter
 
 EM_OPEN = ""
 EM_CLOSE = ""
@@ -88,6 +91,7 @@ class Removal:
     last: int
     reason: str
     count: int  # non-blank lines removed
+    moved_to: str | None = None  # page id, when the text is shown on a page of its own instead
 
     def describe(self) -> str:
         where = f"line {self.first}" if self.first == self.last else f"lines {self.first}-{self.last}"
@@ -113,6 +117,7 @@ class BookContent:
     back: list[Section]
     removals: list[Removal]
     issues: list[TextIssue] = field(default_factory=list)
+    gutenberg: GutenbergMatter | None = None  # Project Gutenberg credits and licence (D16)
 
     def sections(self):
         for top in [*self.front, *self.works, *self.back]:
