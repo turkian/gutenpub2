@@ -8,15 +8,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from gutenpub.analyse import Analysis, analyse, draft_config
-from gutenpub.config import BookConfig, dump_config
+from gutenpub.config import BookConfig, ConfigError, dump_config, parse_config_text
 from gutenpub.coversearch import find_cover
 from gutenpub.coversources import Http
 from gutenpub.gates import GateReport, run_gates
 from gutenpub.gutenberg import parse_header
 from gutenpub.llm import AnthropicClient, Client
 from gutenpub.loop import LoopOutcome, run_loop
+from gutenpub.rules import RULES_VERSION, Rule, Rules
 from gutenpub.source import Source
 from gutenpub.text import slugify
+from gutenpub.validation import validate_against_source
 
 
 class InitError(Exception):
@@ -104,6 +106,63 @@ def llm_available() -> bool:
         return True
     config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     return (config_home / "anthropic").is_dir()
+
+
+def recorded_rules(book_dir: Path) -> Rules | None:
+    """The rules an existing book.yaml recorded (None: no book.yaml, no rules, or unreadable)."""
+    path = book_dir / "book.yaml"
+    if not path.is_file():
+        return None
+    try:
+        return parse_config_text(path.read_text(encoding="utf-8")).rules
+    except (ConfigError, OSError, UnicodeDecodeError):
+        return None
+
+
+@dataclass
+class _Seed:
+    """The rules a run starts from, the library version to record, and what to tell the user."""
+
+    rules: list[Rule] = field(default_factory=list)
+    version: int = RULES_VERSION
+    messages: list[str] = field(default_factory=list)
+
+
+def seed_rules(recorded: Rules | None, *, refresh: bool) -> _Seed:
+    """A re-run starts from the recorded rules, so a newer library does not change the book.
+
+    With `refresh`, the recorded built-in rules give way to the library's current ones; the
+    overrides and added rules are kept."""
+    if recorded is None:
+        return _Seed()
+    rules = recorded.to_rules()
+    if refresh:
+        kept = [r for r in rules if r.origin != "builtin"]
+        return _Seed(kept, RULES_VERSION, [f"rules: refreshed to library version {RULES_VERSION}"])
+    messages = [f"rules: {len(rules)} rule(s) recorded in book.yaml (library version {recorded.version})"]
+    if recorded.version < RULES_VERSION:
+        messages.append(
+            f"rules: book.yaml's rules are older than the library (version {recorded.version} < "
+            f"{RULES_VERSION}); `init --force --refresh-rules` takes the library's current rules"
+        )
+    return _Seed(rules, recorded.version, messages)
+
+
+def _seeded_draft(source: Path, seed: _Seed, src: Source) -> tuple[Analysis, BookConfig, list[str]]:
+    """The heuristic draft, found by the seed's rules; the library's if those no longer fit the text."""
+    analysis = analyse(src, seed.rules)
+    draft = draft_config(analysis, rules_version=seed.version)
+    if not seed.rules:
+        return analysis, draft, seed.messages
+    try:
+        validate_against_source(draft, src)
+    except ConfigError as error:
+        analysis = analyse(src)
+        warning = (
+            f"rules: the recorded rules do not fit {source.name} ({error.issues[0]}); the library's are used"
+        )
+        return analysis, draft_config(analysis), [*seed.messages, warning]
+    return analysis, draft, seed.messages
 
 
 @dataclass
@@ -203,11 +262,14 @@ def init_book(  # noqa: PLR0913 -- keyword-only options, one per command-line fl
     model: str | None = None,
     cover: bool = True,
     http: Http | None = None,
+    refresh_rules: bool = False,
 ) -> InitResult:
-    """Create books/<slug>/, draft book.yaml (refined by the LLM loop when allowed) and choose a cover."""
+    """Create books/<slug>/, draft book.yaml (refined by the LLM loop when allowed) and choose a cover.
+
+    A book.yaml that already records rules (re-run with `force`) seeds the rules of this run."""
     book_dir, source = prepare_workspace(source_path, books_dir, force)
-    analysis = analyse(source)
-    draft = draft_config(analysis)
+    seed = seed_rules(recorded_rules(book_dir), refresh=refresh_rules)
+    analysis, draft, rule_messages = _seeded_draft(source_path, seed, source)
     if use_llm is None:
         use_llm = llm_available() or client is not None
     if use_llm:
@@ -225,7 +287,7 @@ def init_book(  # noqa: PLR0913 -- keyword-only options, one per command-line fl
     else:
         refined = _heuristics_only(source, analysis, draft, epubcheck=epubcheck)
 
-    config, summary = refined.config, refined.summary
+    config, summary = refined.config, [*refined.summary, *rule_messages]
     if cover:
         chosen, log = find_cover(config, book_dir, client=client if refined.llm_used else None, http=http)
         config = config.model_copy(update={"cover": chosen})

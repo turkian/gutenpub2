@@ -20,13 +20,14 @@ import yaml
 
 from gutenpub.analyse import Analysis
 from gutenpub.blocks import BookContent
-from gutenpub.config import BookConfig, ConfigError, dump_config, parse_config_text
+from gutenpub.config import BookConfig, dump_config
 from gutenpub.excerpts import patch_excerpts, plan_excerpts, review_excerpts
 from gutenpub.gates import GateReport, run_gates
 from gutenpub.issues import PIPELINE_CODES, GateIssue
 from gutenpub.llm import (
     CONFIG_ANSWER,
     REVIEW_ANSWER,
+    Answer,
     AnthropicClient,
     Client,
     LLMError,
@@ -34,8 +35,9 @@ from gutenpub.llm import (
     render,
     system_prompt,
 )
+from gutenpub.lookups import MAX_ROUNDS, follow_up, requested, resolve
+from gutenpub.proposal import proposal
 from gutenpub.source import Source
-from gutenpub.validation import validate_against_source
 
 
 @dataclass
@@ -51,20 +53,6 @@ class LoopOutcome:
     notes: list[str] = field(default_factory=list)  # Claude's notes from the plan and patch steps
     answers: list[str] = field(default_factory=list)  # the last review's answer to each hint and question
     unanswered: list[str] = field(default_factory=list)  # hints of the final book the review left unanswered
-
-
-def proposal(answer: dict[str, Any], source: Source) -> tuple[BookConfig | None, list[GateIssue]]:
-    """Parse and validate a book.yaml proposed by the LLM."""
-    text = answer.get("book_yaml", "")
-    try:
-        config = parse_config_text(text)
-        validate_against_source(config, source)
-    except ConfigError as error:
-        return None, [
-            GateIssue("invalid_patch", f"the proposed book.yaml was rejected: {issue}", "error")
-            for issue in error.issues
-        ]
-    return config, []
 
 
 def review_issue(item: dict[str, Any]) -> GateIssue:
@@ -228,12 +216,27 @@ class _Loop:
         # A round's usage.json counts the call that wrote its book.yaml (plan or patch) and its review.
         self.authoring = Usage()
 
+    def ask(self, step: str, prompt: str, schema: dict[str, Any]) -> Answer:
+        """One step's answer. While it asks for lookups (probes, line spans) and rounds are left,
+        the results are added to the prompt and the step is asked again; the usage adds up."""
+        answer = self.client.ask(step, self.system, prompt, schema)
+        usage = Usage()
+        usage.add(answer.usage)
+        start, end = self.current.body.start, self.current.body.end
+        for round_ in range(1, MAX_ROUNDS + 1):
+            lookups = requested(answer.data)
+            if lookups.empty:
+                break
+            prompt += follow_up(resolve(lookups, self.source, start, end), MAX_ROUNDS - round_)
+            answer = self.client.ask(step, self.system, prompt, schema)
+            usage.add(answer.usage)
+        return Answer(answer.data, usage)
+
     def plan(self, draft: BookConfig) -> None:
         """The LLM drafts book.yaml from the facts, the heuristic draft and excerpts."""
         try:
-            answer = self.client.ask(
+            answer = self.ask(
                 "plan",
-                self.system,
                 render(
                     "plan",
                     facts=json.dumps(self.analysis.facts(), ensure_ascii=False, indent=1),
@@ -247,8 +250,8 @@ class _Loop:
             self.failed = True
             return
         self.authoring = answer.usage
-        planned, self.pending = proposal(answer.data, self.source)
-        self.notes = [str(n) for n in answer.data.get("notes", [])]
+        planned, self.pending, rule_notes = proposal(answer.data, self.source, draft)
+        self.notes = [str(n) for n in answer.data.get("notes", [])] + rule_notes
         self.all_notes += [f"plan: {n}" for n in self.notes]
         if planned:
             self.current = planned
@@ -278,9 +281,8 @@ class _Loop:
     ) -> list[GateIssue]:
         cited = cited_lines([*self.all_notes, *gates.hints], self.source.line_count)
         try:
-            answer = self.client.ask(
+            answer = self.ask(
                 "review",
-                self.system,
                 render(
                     "review",
                     config=dump_config(self.current),
@@ -305,9 +307,8 @@ class _Loop:
         Returns False when the LLM could not be asked."""
         lines = [i.line for i in actionable if i.line]
         try:
-            answer = self.client.ask(
+            answer = self.ask(
                 "patch",
-                self.system,
                 render(
                     "patch",
                     issues=issues_text(actionable),
@@ -320,8 +321,8 @@ class _Loop:
             self.pending = [GateIssue("llm_error", str(error), "warning")]
             return False
         self.authoring = answer.usage
-        patched, self.pending = proposal(answer.data, self.source)
-        self.notes = [str(n) for n in answer.data.get("notes", [])]
+        patched, self.pending, rule_notes = proposal(answer.data, self.source, self.current)
+        self.notes = [str(n) for n in answer.data.get("notes", [])] + rule_notes
         accepted, refused = accept_dismissals(answer.data, actionable)
         self.dismissed.update(accepted)
         self.notes += refused

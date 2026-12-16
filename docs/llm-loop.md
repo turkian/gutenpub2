@@ -19,6 +19,27 @@ plan  ->  [ gates -> review -> patch ]  x up to --max-iterations (default 5)
 
 Claude only ever edits `book.yaml`: regexes stay data, never code.
 
+## Rules and lookups
+
+Claude sees excerpts, never the whole book. Two things let it adapt to a book whose formatting
+the heuristics do not know (change `add-book-rules`):
+
+- **Lookups.** In any step, Claude may ask for `probes` (patterns run on the whole body; it gets
+  back each one's match count and first 40 matches with two lines of context) or for `show`
+  (line spans, 400 lines a round). The step is then asked again with the results, at most twice;
+  these rounds do not count as iterations, and their tokens are counted with the step's. So a
+  heading whose text Claude knows but whose line it has not seen is found, never guessed.
+- **Rules.** Claude may add a line rule, or override a built-in one, in `book.yaml` (`rules`; see
+  `docs/book-yaml.md`, Rules). The loop runs the new rule set on the whole body and rewrites the
+  entries rules made (`rule:` field) from the matches; entries Claude wrote itself are kept.
+  Built-in rule entries always come from the current file, so a pattern retyped while copying
+  `book.yaml` cannot drift. The next review is shown each rule written for the book and the
+  lines it matched. An override that matches fewer lines than the built-in rule it replaces
+  raises a hint (`line N: rule … (override) matches …`), which the review must answer.
+
+`init --force` on a book that already has `rules` starts from the recorded rules, not the
+library's current ones; `--refresh-rules` takes the library's.
+
 After the loop, two short calls handle the cover (see `docs/book-yaml.md`, Cover):
 
 - **cover_queries**: Claude suggests searches (the book's original illustrators, editions, subjects).

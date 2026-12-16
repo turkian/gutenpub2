@@ -20,6 +20,8 @@ from typing import Annotated, Any, Literal
 import yaml
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from gutenpub.rules import LIBRARY_IDS, BlockKind, Rule, Rules
+
 SCHEMA_VERSION: Literal[1] = 1
 MIN_CROP_SHARE = 0.1
 
@@ -40,7 +42,6 @@ SectionKind = Literal[
     "glossary",
     "other",
 ]
-BlockKind = Literal["verse", "letter", "preformatted", "quote"]
 
 
 # --------------------------------------------------------------------------- errors
@@ -120,6 +121,7 @@ class _Node(_Strict):
     )
     label: str | None = Field(default=None, description='Numbering, e.g. "Chapter I".')
     title: str | None = Field(default=None, description='Heading text, e.g. "The Plant Men".')
+    rule: str | None = Field(default=None, description="Id of the rule that found this heading, if any.")
 
 
 class Chapter(_Node):
@@ -180,6 +182,7 @@ class Drop(_Strict):
     pattern: str | None = Field(default=None, description="Regex; every matching line is removed.")
     within: tuple[int, int] | None = Field(default=None, description="Limit `pattern` to [first, last].")
     reason: str = Field(min_length=1, description="Why this text is removed (shown in the build report).")
+    rule: str | None = Field(default=None, description="Id of the rule that found these lines, if any.")
 
     @model_validator(mode="after")
     def _one_target(self) -> Drop:
@@ -203,6 +206,7 @@ class Block(_Strict):
 
     lines: tuple[int, int]
     kind: BlockKind = "verse"
+    rule: str | None = Field(default=None, description="Id of the rule that found these lines, if any.")
 
     @model_validator(mode="after")
     def _range(self) -> Block:
@@ -258,9 +262,30 @@ class BookConfig(_Strict):
     structure: Structure = Field(default_factory=Structure)
     drop: list[Drop] = Field(default_factory=list)
     blocks: list[Block] = Field(default_factory=list)
+    rules: Rules | None = Field(default=None, description="The book's line rules, recorded by init.")
     typography: Typography = Field(default_factory=Typography)
     illustrations: Illustrations = Field(default_factory=Illustrations)
     cover: Cover = Field(default_factory=Cover)
+
+    @model_validator(mode="after")
+    def _rule_references(self) -> BookConfig:
+        """Each `rule` provenance names a rule of the book (or of the library, which fills the gaps)."""
+        known = set(LIBRARY_IDS) | {item.id for item in (self.rules.items if self.rules else [])}
+        refs = [
+            (ref.path, ref.node.rule) for ref in iter_nodes(self.structure) if not isinstance(ref.node, Work)
+        ]
+        refs += [(f"drop[{i}]", d.rule) for i, d in enumerate(self.drop)]
+        refs += [(f"blocks[{i}]", b.rule) for i, b in enumerate(self.blocks)]
+        missing = [
+            f"{path}: rule {rule!r} is not in `rules`" for path, rule in refs if rule and rule not in known
+        ]
+        if missing:
+            raise ValueError("; ".join(missing))
+        return self
+
+    def book_rules(self) -> list[Rule]:
+        """The rules recorded in this book.yaml (none: the library alone applies)."""
+        return self.rules.to_rules() if self.rules else []
 
     @property
     def typography_profile(self) -> str:

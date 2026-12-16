@@ -31,6 +31,7 @@ def _draft(
     max_iterations: int,
     model: str | None,
     check: bool,
+    refresh_rules: bool = False,
 ) -> tuple[Path, str]:
     """Run init and print its summary; return the book folder and the verdict."""
     from gutenpub.init import InitError, init_book, llm_available
@@ -45,6 +46,7 @@ def _draft(
             max_iterations=max_iterations,
             model=model,
             cover=cover,
+            refresh_rules=refresh_rules,
         )
     except InitError as error:
         typer.echo(f"error: {error}", err=True)
@@ -111,6 +113,11 @@ COVER = typer.Option(
 )
 ITERATIONS = typer.Option(5, "--max-iterations", min=1, help="LLM loop iterations at most.")
 MODEL = typer.Option(None, "--model", help="Claude model (default: $GUTENPUB_MODEL or claude-opus-5-5).")
+REFRESH_RULES = typer.Option(
+    False,
+    "--refresh-rules",
+    help="With --force: use the library's current built-in rules, not those recorded in book.yaml.",
+)
 
 
 @app.command()
@@ -123,6 +130,7 @@ def init(
     max_iterations: int = ITERATIONS,
     model: str = MODEL,
     check: bool = typer.Option(True, "--check/--no-check", help="Run EPUBCheck in the gates."),
+    refresh_rules: bool = REFRESH_RULES,
 ) -> None:
     """Analyse a Gutenberg text and draft books/<slug>/book.yaml, with its cover (network allowed)."""
     book_dir, verdict = _draft(
@@ -134,6 +142,7 @@ def init(
         max_iterations=max_iterations,
         model=model,
         check=check,
+        refresh_rules=refresh_rules,
     )
     typer.echo(f"Next: review book.yaml, then `gutenpub build {book_dir.name}`")
     if verdict.startswith("NOT READY"):
@@ -151,6 +160,7 @@ def make(
     max_iterations: int = ITERATIONS,
     model: str = MODEL,
     check: bool = typer.Option(True, "--check/--no-check", help="Validate with EPUBCheck."),
+    refresh_rules: bool = REFRESH_RULES,
 ) -> None:
     """One step from a Gutenberg .txt to a validated EPUB: init (if needed), then build."""
     from gutenpub.init import InitError, book_dir_for
@@ -173,6 +183,7 @@ def make(
             max_iterations=max_iterations,
             model=model,
             check=check,
+            refresh_rules=refresh_rules,
         )
     epub = _build(book_dir, build_dir, check)
     if verdict is None or verdict.startswith("READY"):

@@ -37,9 +37,11 @@ def heading_line_numbers(source: Source, ref: NodeRef) -> list[int]:
     return found
 
 
-def check_pattern(pattern: str, lines: list[tuple[int, str]]) -> tuple[list[int], str | None]:
+def check_pattern(
+    pattern: str, lines: list[tuple[int, str]], *, limit_length: bool = True
+) -> tuple[list[int], str | None]:
     """Compile and run a pattern safely. Return (matching line numbers, problem or None)."""
-    if len(pattern) > MAX_PATTERN_LENGTH:
+    if limit_length and len(pattern) > MAX_PATTERN_LENGTH:
         return [], f"pattern longer than {MAX_PATTERN_LENGTH} characters"
     try:
         compiled = regex.compile(pattern)
@@ -88,6 +90,7 @@ class _SourceCheck:
         self.nodes()
         self.drops()
         self.blocks()
+        self.rules()
         return self.issues
 
     def nodes(self) -> None:
@@ -137,6 +140,29 @@ class _SourceCheck:
                 self.problem(f"blocks[{i}]", f"lines {a}-{b} overlap another block")
             previous = block.lines
 
+    def rules(self) -> None:
+        """Rule patterns safe; a heading rule captures `num`; a rule written for the book is used.
+        A recorded built-in rule may match nothing (most books use one or two of them), and is not
+        held to the length limit: the library wrote it, and its number words make it long."""
+        if self.config.rules is None:
+            return
+        body = [(n, self.source.line(n)) for n in range(self.start, self.end + 1)]
+        for i, item in enumerate(self.config.rules.items):
+            path = f"rules.items[{i}]"
+            matches, problem = check_pattern(item.pattern, body, limit_length=item.origin != "builtin")
+            if problem:
+                self.problem(f"{path}.pattern", f"{item.id}: {item.pattern!r}: {problem}")
+                continue
+            if item.kind == "heading" and "num" not in regex.compile(item.pattern).groupindex:
+                self.problem(
+                    f"{path}.pattern", f"{item.id}: a heading rule must capture its number as (?P<num>...)"
+                )
+            if not matches and item.origin != "builtin":
+                self.problem(
+                    f"{path}.pattern",
+                    f"{item.id}: {item.pattern!r} is unused: it matches no line of the body",
+                )
+
 
 def validate_against_source(config: BookConfig, source: Source) -> None:
     """Checks that need the source text. Raise ConfigError listing every problem."""
@@ -152,6 +178,14 @@ def validate_against_source(config: BookConfig, source: Source) -> None:
     issues = _SourceCheck(config, source).run()
     if issues:
         raise ConfigError(issues)
+
+
+def validate_rules(config: BookConfig, source: Source) -> None:
+    """The rule checks alone, before the rules are run on the source. Raise ConfigError."""
+    check = _SourceCheck(config, source)
+    check.rules()
+    if check.issues:
+        raise ConfigError(check.issues)
 
 
 def load_book_config(book_dir: Path) -> tuple[BookConfig, Source]:

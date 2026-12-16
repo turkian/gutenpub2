@@ -17,6 +17,8 @@ from gutenpub.anthology import WorkGuess, contents_back_sections, find_works
 from gutenpub.config import BookConfig, parse_config
 from gutenpub.gutenberg import Header, parse_header
 from gutenpub.headings import (
+    BACK_KINDS,
+    FRONT_KINDS,
     Candidate,
     HeadingGuess,
     SectionGuess,
@@ -37,42 +39,13 @@ from gutenpub.passages import (
     merge_drops,
     opening_drops,
 )
+from gutenpub.rules import RULES_VERSION, Rule, RuleSpan, effective_rules, recorded, rule_spans, unclaimed
 from gutenpub.source import Source
 from gutenpub.text import smart_title
 
 ITALICS_RE = regex.compile(r"(?<![\w_])_(?=[^\s_])(.+?)(?<=[^\s_])_(?![\w_])", regex.DOTALL)
-
-
 BARE_ILLUSTRATION_RE = regex.compile(r"(?m)^\s*\[Illustration\]\s*$", regex.IGNORECASE)
-
-
 CAPTIONED_ILLUSTRATION_RE = regex.compile(r"\[Illustration(?::|\]\s*\S)", regex.IGNORECASE)
-
-
-FRONT_KINDS = {
-    "foreword": "foreword",
-    "preface": "preface",
-    "préface": "preface",
-    "avant-propos": "foreword",
-    "introduction": "introduction",
-    "prologue": "prologue",
-    "dedication": "dedication",
-    "dédicace": "dedication",
-    "author's note": "foreword",
-    "note de l'auteur": "foreword",
-}
-BACK_KINDS = {
-    "epilogue": "epilogue",
-    "épilogue": "epilogue",
-    "afterword": "afterword",
-    "postface": "afterword",
-    "appendix": "appendix",
-    "appendice": "appendix",
-    "notes": "notes",
-    "glossary": "glossary",
-    "glossaire": "glossary",
-    "conclusion": "epilogue",
-}
 DEFAULT_WIDTH = 70
 MAX_FACT_CANDIDATES = 400
 
@@ -96,6 +69,9 @@ class Analysis:
     illustrations: dict[str, int]
     notes: list[str]
     works: list[WorkGuess] = field(default_factory=list)
+    rules: list[Rule] = field(default_factory=effective_rules)  # the effective rule set it ran
+    rule_drops: list[RuleSpan] = field(default_factory=list)  # runs of lines drop rules matched
+    rule_blocks: list[RuleSpan] = field(default_factory=list)  # runs of lines block rules matched
 
     @property
     def body(self) -> tuple[int, int]:
@@ -151,9 +127,6 @@ class Analysis:
             "illustrations": self.illustrations,
             "notes": self.notes,
         }
-
-
-# --------------------------------------------------------------------------- drops
 
 
 # --------------------------------------------------------------------------- analysis steps
@@ -302,14 +275,17 @@ def _text_style(body_text: str) -> tuple[dict[str, int], int, dict[str, int]]:
     return quote_style, len(ITALICS_RE.findall(body_text)), illustrations
 
 
-def analyse(source: Source) -> Analysis:
-    """Run every probe on the source and gather the facts a first book.yaml is drafted from."""
+def analyse(source: Source, book_rules: list[Rule] | None = None) -> Analysis:
+    """Run every probe on the source and gather the facts a first book.yaml is drafted from.
+
+    `book_rules`: the rules recorded in the book's book.yaml, merged with the library's."""
     header = parse_header(source)
     first, last = header.body_start, header.body_end
     median, wide = _line_widths(source, first, last)
     notes = list(header.warnings)
+    rules = effective_rules(book_rules or [])
 
-    candidates = find_candidates(source, first, last)
+    candidates = find_candidates(source, first, last, rules)
     toc = find_toc(source, candidates, first)
     toc_lines = set(range(toc.first, toc.last + 1)) if toc else set()
     body_cands = [c for c in candidates if c.line not in toc_lines]
@@ -326,13 +302,21 @@ def analyse(source: Source) -> Analysis:
 
     first_main = headings.first_main
     first_node = min([s.line for s in front] + ([first_main] if first_main else []), default=None)
-    drops = _find_drops(source, header, toc, first_node, notes)
+    # A rule written for the book wins over the heuristics where both claim a line.
+    rule_drops = rule_spans(rules, source, first, last, "drop")
+    rule_blocks = rule_spans(rules, source, first, last, "block")
+    claimed = [*rule_drops, *rule_blocks]
+    drops = unclaimed(_find_drops(source, header, toc, first_node, notes), claimed)
     dropped = {n for a, b, _ in drops for n in range(a, b + 1)}
-    verse = [
-        v
-        for v in find_verse(source, first, last, median, dropped)
-        if not any(n in dropped for n in range(*v))
-    ]
+    dropped |= {n for s in rule_drops for n in range(s.first, s.last + 1)}
+    verse = unclaimed(
+        [
+            v
+            for v in find_verse(source, first, last, median, dropped)
+            if not any(n in dropped for n in range(*v))
+        ],
+        claimed,
+    )
     quote_style, italics, illustrations = _text_style("\n".join(source.span(first, last)))
 
     main = headings.main
@@ -360,6 +344,9 @@ def analyse(source: Source) -> Analysis:
         illustrations=illustrations,
         notes=notes,
         works=works,
+        rules=rules,
+        rule_drops=rule_drops,
+        rule_blocks=rule_blocks,
     )
 
 
@@ -372,6 +359,8 @@ def _node_data(h: HeadingGuess) -> dict[str, Any]:
         data["heading_lines"] = h.heading_lines
     if h.title:
         data["title"] = h.title
+    if h.rule:
+        data["rule"] = h.rule
     return data
 
 
@@ -401,8 +390,13 @@ def _structure_data(analysis: Analysis) -> dict[str, Any]:
     return structure
 
 
-def draft_config(analysis: Analysis, source_file: str = "book.txt") -> BookConfig:
-    """The first book.yaml, validated against the schema."""
+def draft_config(
+    analysis: Analysis, source_file: str = "book.txt", rules_version: int = RULES_VERSION
+) -> BookConfig:
+    """The first book.yaml, validated against the schema, with the rule set it was found by.
+
+    `rules_version`: the library version the rules come from (an older one for rules recorded
+    in a previous book.yaml)."""
     header = analysis.header
     meta: dict[str, Any] = {
         "title": header.title or "Untitled",
@@ -416,12 +410,27 @@ def draft_config(analysis: Analysis, source_file: str = "book.txt") -> BookConfi
     if header.illustrator:
         meta["illustrator"] = header.illustrator
 
+    blocks: list[tuple[tuple[int, int], dict[str, Any]]] = [
+        ((a, b), {"lines": [a, b], "kind": "verse"}) for a, b in analysis.verse
+    ]
+    blocks += [
+        ((s.first, s.last), {"lines": [s.first, s.last], "kind": s.rule.block, "rule": s.rule.id})
+        for s in analysis.rule_blocks
+    ]
     data = {
         "source": {"file": source_file, "sha256": analysis.source.sha256},
         "meta": meta,
         "body": {"start": header.body_start, "end": header.body_end},
         "structure": _structure_data(analysis),
-        "drop": [{"lines": [a, b], "reason": reason} for a, b, reason in analysis.drops],
-        "blocks": [{"lines": [a, b], "kind": "verse"} for a, b in analysis.verse],
+        "drop": [{"lines": [a, b], "reason": reason} for a, b, reason in analysis.drops]
+        + [
+            {"lines": [s.first, s.last], "reason": s.rule.reason or s.rule.id, "rule": s.rule.id}
+            for s in analysis.rule_drops
+        ],
+        "blocks": [data for _, data in sorted(blocks, key=lambda item: item[0])],
+        "rules": {
+            "version": rules_version,
+            "items": recorded(analysis.rules, analysis.source, header.body_start, header.body_end),
+        },
     }
     return parse_config(data)

@@ -94,6 +94,7 @@ cover:
 | `typography` | `profile`: `en` or `fr` (see `docs/typography.md`). |
 | `illustrations` | `captions`: `keep` turns `[Illustration: …]` captions into caption blocks; `drop` removes them. |
 | `cover` | `mode: text` for a typographic cover, or `mode: image` with `file` and the credit fields `artist`, `licence` and `source_url` (all required for an image cover). Optional `crop` and `layout`: see [Cover](#cover). |
+| `rules` | The line rules `init` used for this book: the library's built-in rules as recorded, and any rule overridden or added for this book. Optional; see [Rules](#rules). |
 
 ### Structure tree
 
@@ -130,6 +131,65 @@ syntax). To keep the build safe and readable:
 - it must finish within 50 ms on every line (this blocks catastrophic backtracking);
 - it must match at least one line of the body. A pattern that matches nothing is
   reported as unused.
+
+### Rules
+
+`init` finds headings with **line rules**: named regular expressions matched against whole
+lines. The library has built-in rules (`heading.chapter_word`, `heading.part_word`,
+`heading.roman_alone`, `heading.number_alone`). When a book writes its headings in a form they
+do not know, `init` (Claude, or you) can change the rule set in `book.yaml`:
+
+```yaml
+rules:
+  version: 1                    # the library's rules version when these rules were recorded
+  items:
+    - id: heading.number_alone
+      kind: heading
+      origin: override          # replaces the built-in rule with the same id
+      pattern: '^\s*_?(?P<num>\d{1,3})\.\s+(?P<title>.+?)_?\s*$'
+      reason: centred italic headings such as '_2. The Tale of Inspector Legrasse._'
+      matches: 3
+    - id: drop.page_number
+      kind: drop
+      origin: added             # a new rule, for this book only
+      pattern: '^\s*\[Pg \d+\]\s*$'
+      reason: scanned page numbers
+      matches: 41
+    - id: heading.roman_alone
+      kind: heading
+      origin: builtin           # recorded as init used it
+      pattern: '^\s*(?P<num>[IVXLCDM]+)\.?\s*$'
+      matches: 0
+```
+
+Each rule has:
+- `id`: `<kind>.<name>`. An `override` uses the id of a library rule; an `added` rule uses a
+  new id.
+- `kind`: `heading` (captures the number as `(?P<num>...)`, and may capture `title` and
+  `word`, e.g. "Chapter"), `drop` (each run of matching lines is removed, with the rule's
+  `reason`) or `block` (each run of matching lines becomes a block of the kind given in
+  `block`). Heading rules may set `level: part`; the default is `chapter`.
+- `origin`: `builtin`, `override` or `added`. `reason` is required unless `builtin`.
+- `matches`: how many lines of the body it matched, written by `init`.
+
+Rules only **select lines**: they never change the text. They run in `init` only. `init`
+writes their matches into `structure`, `drop` and `blocks` as ordinary line numbers, and each
+entry names its rule in a `rule` field (`- line: 340` / `rule: heading.number_alone`). `build`
+reads the line numbers and never runs a rule, so editing a pattern changes nothing until the
+next `init`. An entry without `rule` was written by hand or by Claude, and `init` keeps it when
+the rules change. An entry with `rule` is rewritten from that rule's matches, keeping its label
+and title if its line is unchanged.
+
+A heading rule must follow a blank line (or the start of the body), as the built-in
+`roman_alone` and `number_alone` rules do; an override of `chapter_word` or `part_word` keeps
+their looser check. Rule patterns are checked like `drop[].pattern` (see [Patterns](#patterns)),
+except that a `builtin` rule may match nothing and may be longer than 200 characters.
+
+**Re-running `init`.** When `book.yaml` already has `rules`, `init --force` uses the recorded
+rules, not the library's current ones, so a newer gutenpub does not silently change the book.
+A library rule missing from `items` is used as it is. If the recorded `version` is older than the
+library's, `init` says so. `init --force --refresh-rules` takes the library's current built-in
+rules, keeps the overrides and added rules, and records the new version.
 
 ### Cover
 

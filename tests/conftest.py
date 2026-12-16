@@ -32,6 +32,8 @@ NOVEL = BOOKS / "the-lanterns-of-vell.txt"  # contents list, CHAPTER I + title l
 FRENCH = BOOKS / "le-phare-des-brumes.txt"  # lone roman numerals, guillemets, shouted one-line replies
 STORY = BOOKS / "the-quiet-orchard.txt"  # no chapters, repeated title and byline, indented quotations
 MAGAZINE = BOOKS / "uncharted-worlds-1931-06.txt"  # four stories by byline, a serial, readers' letters
+IDOL = BOOKS / "the-idol-in-the-clay.txt"  # `_N. Title._` headings, as in The Call of Cthulhu (PG 68283)
+LAMPS = BOOKS / "the-three-lamps.txt"  # `1. Title` and `__Chapter 3__` headings in one book
 
 
 def find_line(source: Source, prefix: str, start: int = 1) -> int:

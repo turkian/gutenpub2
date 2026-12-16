@@ -27,11 +27,31 @@ How the pipeline uses book.yaml:
 - `typography.profile`: en or fr. `illustrations.captions`: keep or drop. `cover`: leave as is.
 - Paragraphs are rebuilt from blank lines; `_text_` becomes italics. You do not need to
   handle these.
+- `rules`: the line rules that found the headings (and any removals or blocks a rule made).
+  Built-in rules (`origin: builtin`) come from gutenpub; leave them as they are. When the book
+  writes its headings in a form no rule catches (for example `_2. The Tale of the Inspector._`,
+  or `2. A Title` in one chapter and `__Chapter 3__` in the next), add a rule, `origin: added`,
+  with an `id` such as `heading.italic_numbered`, a `pattern` matched against each whole line
+  that captures the number as `(?P<num>...)` (and the title as `(?P<title>...)` when the line
+  holds it), and a `reason`. To change a built-in rule, give an entry with its `id` and
+  `origin: override`. A `drop` rule removes each run of matching lines (with its `reason`); a
+  `block` rule sets each run apart (`block: quote`, `verse`...). Prefer a rule to a list of
+  entries when one form repeats through the book. gutenpub runs the rules on the whole body and
+  writes their matches into `structure`, `drop` and `blocks`, each with a `rule` field; you do
+  not list those entries yourself. An entry without `rule` (written by you) is kept.
 
 Rules for your answers:
 - Return the complete book.yaml when asked for one, valid against the JSON Schema below.
   Keep `source` exactly as given. Keep every correct part of the current file unchanged.
-- Use only line numbers you have seen in the excerpts or facts.
+- Use only line numbers you have seen in the excerpts, the facts or the results of your
+  lookups. Never guess one.
+- Lookups: when you need a line the excerpts do not show, ask for it instead of leaving the
+  question open. In `probes`, give patterns (Python `regex`, matched against each whole line)
+  to run on the whole body: you get each pattern's matching lines with their numbers and a
+  little context. Use a probe to find a heading whose text you know, or to try a rule before
+  you write it. In `show`, give line spans (`first`, `last`) to read. When you send lookups,
+  the rest of your answer is ignored and you are asked again with the results (at most twice
+  in one step). Leave `probes` and `show` empty when you have what you need.
 - Be specific and brief in notes and issues.
 
 JSON Schema of book.yaml:
