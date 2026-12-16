@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gutenpub: from Gutenberg .txt to EPUB 3</title>
+<style>
+  :root {
+    --bg: #f7f4ee;
+    --ink: #1f1d1a;
+    --muted: #6b655c;
+    --accent: #8a3b12;
+    --accent-soft: #f1e3d6;
+    --llm: #2f5d8a;
+    --llm-soft: #dde8f3;
+    --pure: #3d6b3a;
+    --pure-soft: #e0ecdc;
+    --line: #d9d2c5;
+    --code-bg: #2a2723;
+    --code-ink: #f1ece2;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--sans); }
+  .deck { height: 100%; position: relative; overflow: hidden; }
+  .slide {
+    position: absolute; inset: 0;
+    padding: 5vh 7vw 9vh;
+    display: none; flex-direction: column;
+    overflow-y: auto;
+  }
+  .slide.active { display: flex; }
+  h1, h2, h3 { font-family: var(--serif); font-weight: 600; margin: 0; }
+  h1 { font-size: clamp(2.4rem, 5vw, 4rem); line-height: 1.1; }
+  h2 { font-size: clamp(1.7rem, 3vw, 2.4rem); margin-bottom: 0.3em; }
+  h3 { font-size: 1.15rem; margin-bottom: 0.4em; }
+  .kicker { font-size: 0.85rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); margin-bottom: 0.6em; font-weight: 600; }
+  p, li { font-size: clamp(1rem, 1.35vw, 1.2rem); line-height: 1.5; }
+  .lead { font-size: clamp(1.1rem, 1.7vw, 1.45rem); color: var(--muted); max-width: 52em; }
+  ul { padding-left: 1.2em; margin: 0.4em 0; }
+  li { margin: 0.3em 0; }
+  code { font-family: var(--mono); font-size: 0.9em; background: var(--accent-soft); padding: 0.05em 0.35em; border-radius: 4px; }
+  pre {
+    font-family: var(--mono); font-size: clamp(0.75rem, 1vw, 0.92rem); line-height: 1.45;
+    background: var(--code-bg); color: var(--code-ink);
+    padding: 1em 1.2em; border-radius: 8px; margin: 0.5em 0; overflow-x: auto;
+  }
+  pre .c { color: #a59e90; }
+  pre .k { color: #f0b27a; }
+  pre .s { color: #a9d18e; }
+  .grid { display: grid; gap: 1.4rem; margin-top: 1rem; }
+  .g2 { grid-template-columns: 1fr 1fr; }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.2rem; }
+  .card p, .card li { font-size: clamp(0.92rem, 1.15vw, 1.05rem); }
+  .card.llm { border-top: 4px solid var(--llm); }
+  .card.pure { border-top: 4px solid var(--pure); }
+  .card.acc { border-top: 4px solid var(--accent); }
+  .tag { display: inline-block; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 0.15em 0.55em; border-radius: 999px; vertical-align: middle; }
+  .tag.llm { background: var(--llm-soft); color: var(--llm); }
+  .tag.pure { background: var(--pure-soft); color: var(--pure); }
+  .tag.net { background: var(--accent-soft); color: var(--accent); }
+
+  /* flow diagrams */
+  .flow { display: flex; align-items: stretch; gap: 0; margin: 1.4rem 0; flex-wrap: wrap; row-gap: 1rem; }
+  .node {
+    background: #fff; border: 2px solid var(--line); border-radius: 10px;
+    padding: 0.7rem 1rem; min-width: 8rem; text-align: center;
+    display: flex; flex-direction: column; justify-content: center;
+  }
+  .node b { font-size: 1.05rem; }
+  .node small { color: var(--muted); font-size: 0.82rem; margin-top: 0.2em; }
+  .node.llm { border-color: var(--llm); background: var(--llm-soft); }
+  .node.pure { border-color: var(--pure); background: var(--pure-soft); }
+  .node.file { border-style: dashed; border-color: var(--accent); background: var(--accent-soft); }
+  .arrow { display: flex; align-items: center; padding: 0 0.5rem; color: var(--muted); font-size: 1.5rem; }
+  .loopbox { border: 2px dashed var(--llm); border-radius: 14px; padding: 0.9rem; display: flex; align-items: stretch; position: relative; }
+  .loopbox::after { content: "↺ up to 5 rounds"; position: absolute; top: -0.8rem; right: 1rem; background: var(--bg); padding: 0 0.4rem; color: var(--llm); font-size: 0.85rem; font-weight: 600; }
+
+  table { border-collapse: collapse; width: 100%; margin-top: 0.6rem; background: #fff; border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; padding: 0.55em 0.8em; border-bottom: 1px solid var(--line); font-size: clamp(0.9rem, 1.15vw, 1.05rem); vertical-align: top; }
+  th { background: #efe9de; font-weight: 600; }
+
+  .steps { counter-reset: s; list-style: none; padding: 0; }
+  .steps li { counter-increment: s; position: relative; padding-left: 2.4em; margin: 0.55em 0; }
+  .steps li::before { content: counter(s); position: absolute; left: 0; top: 0.05em; width: 1.6em; height: 1.6em; border-radius: 50%; background: var(--accent); color: #fff; font-size: 0.85em; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+
+  .title-slide { justify-content: center; }
+  .title-slide .sub { font-size: clamp(1.2rem, 2vw, 1.7rem); color: var(--muted); margin-top: 0.8em; font-family: var(--serif); font-style: italic; }
+  .legend { display: flex; gap: 1.2rem; margin-top: 2.5rem; flex-wrap: wrap; }
+
+  .nav {
+    position: fixed; bottom: 0; left: 0; right: 0; height: 6vh; min-height: 40px;
+    display: flex; align-items: center; justify-content: space-between; padding: 0 2rem;
+    font-size: 0.85rem; color: var(--muted); background: linear-gradient(transparent, var(--bg) 40%);
+  }
+  .nav button { background: none; border: 1px solid var(--line); border-radius: 6px; padding: 0.3em 0.8em; cursor: pointer; color: var(--ink); font: inherit; }
+  .nav button:hover { background: #fff; }
+  .progress { position: fixed; top: 0; left: 0; height: 4px; background: var(--accent); transition: width 0.25s; }
+  @media (max-width: 800px) { .g2, .g3 { grid-template-columns: 1fr; } }
+  @media print {
+    .slide { display: flex !important; position: relative; page-break-after: always; height: 100vh; }
+    .nav, .progress { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="progress" id="progress"></div>
+<main class="deck" id="deck">
+
+<!-- 1. Title -->
+<section class="slide title-slide">
+  <div class="kicker">gutenpub · pipeline overview</div>
+  <h1>From a Project Gutenberg <code style="font-size:0.8em">.txt</code><br>to a validated EPUB&nbsp;3</h1>
+  <div class="sub">Heuristics draft it, Claude refines it, a pure build ships it.</div>
+  <div class="legend">
+    <span><span class="tag pure">pure</span> deterministic, offline</span>
+    <span><span class="tag llm">LLM</span> Claude via the Anthropic API</span>
+    <span><span class="tag net">network</span> cover search</span>
+  </div>
+  <p style="color:var(--muted);margin-top:2rem;font-size:0.95rem">Use ← → or Space to navigate</p>
+</section>
+
+<!-- 2. The problem -->
+<section class="slide">
+  <div class="kicker">The problem</div>
+  <h2>Gutenberg text only <em>implies</em> its structure</h2>
+  <div class="grid g2">
+    <div>
+      <pre><span class="c">*** START OF THE PROJECT GUTENBERG EBOOK ...</span>
+
+            THE GODS OF MARS
+                  ...
+<span class="c">CONTENTS                ← plain-text TOC, repeats headings</span>
+  I  The Plant Men
+  II A Forest Battle
+
+CHAPTER I
+THE PLANT MEN
+
+Under the hills of Otz, the slope of the
+valley of _Dor_ was hard-wrapped at about    <span class="c">← hard-wrapped, _italics_</span>
+seventy columns...
+
+[Illustration: The plant men]
+<span class="c">*** END OF ...    + ~350 lines of licence</span></pre>
+    </div>
+    <div>
+      <h3>What we need to turn this into</h3>
+      <ul>
+        <li>Gutenberg's header and licence <b>moved</b> to their own pages: credits after the cover, licence at the end</li>
+        <li>Repeated title pages and TOC <b>removed</b> (each removal accounted for in the colophon)</li>
+        <li>Paragraphs <b>reflowed</b>, chapters and parts <b>detected</b></li>
+        <li>Verse, letters, ciphers kept <b>line by line</b></li>
+        <li><code>_x_</code> → italics; English or French <b>typography</b></li>
+        <li>An open-licence <b>cover</b>, credited</li>
+        <li>A book that passes <b>EPUBCheck</b> and reads like print</li>
+      </ul>
+      <p style="color:var(--muted)">Every book is different. Rules alone get ~90% right; the last 10% needs judgement.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 3. Big picture -->
+<section class="slide">
+  <div class="kicker">The big picture</div>
+  <h2>Two commands, one config file</h2>
+  <div class="flow">
+    <div class="node file"><b>book.txt</b><small>never edited</small></div>
+    <div class="arrow">→</div>
+    <div class="node"><b>gutenpub init</b><small>analyse · Claude loop · cover search</small><small><span class="tag pure">pure</span> <span class="tag llm">LLM</span> <span class="tag net">net</span></small></div>
+    <div class="arrow">→</div>
+    <div class="node file"><b>book.yaml</b><small>human-readable, editable</small></div>
+    <div class="arrow">→</div>
+    <div class="node pure"><b>gutenpub build</b><small>offline · deterministic</small></div>
+    <div class="arrow">→</div>
+    <div class="node file"><b>book.epub</b><small>+ HTML preview</small></div>
+  </div>
+  <div class="grid g3">
+    <div class="card acc"><h3><code>init</code> = decide</h3><p>Works out <em>what</em> to keep, drop and how the book is structured. It may use the network and Claude.</p></div>
+    <div class="card acc"><h3><code>book.yaml</code> = the contract</h3><p>Every decision lives here, as data. You can read it, review it and edit it before building.</p></div>
+    <div class="card pure"><h3><code>build</code> = execute</h3><p>Same <code>book.txt</code> + <code>book.yaml</code> + cache → byte-identical HTML. Never calls the LLM.</p></div>
+  </div>
+  <p style="margin-top:1.2rem"><code>gutenpub make file.txt</code> runs both in one go (and keeps an existing <code>book.yaml</code>: hand edits win).</p>
+</section>
+
+<!-- 4. Principles -->
+<section class="slide">
+  <div class="kicker">Design principles</div>
+  <h2>Four rules that shape everything</h2>
+  <div class="grid g2">
+    <div class="card"><h3>1. Never edit the source</h3><p><code>book.txt</code> stays as downloaded. Its SHA-256 is stored in <code>book.yaml</code>; if the text changes, every command refuses to run.</p></div>
+    <div class="card"><h3>2. Everything is a line number</h3><p>Headings, removals and blocks all point to lines of the <em>normalised</em> source (BOM removed, LF endings). Heuristics, Claude and the builder share this "line space".</p></div>
+    <div class="card llm"><h3>3. The LLM edits data, never code</h3><p>Claude only returns <code>book.yaml</code>. Regexes are strings, validated for length, compilation, a 50&nbsp;ms timeout and at least one match.</p></div>
+    <div class="card"><h3>4. Account for every removal</h3><p>Every <code>drop</code> carries a <code>reason</code>. A visible-text check proves that normalising lost no characters.</p></div>
+  </div>
+</section>
+
+<!-- 5. Step 1: analyse -->
+<section class="slide">
+  <div class="kicker">Step 1 · <span class="tag pure">pure</span> <code>source.py</code> + <code>analyse.py</code></div>
+  <h2>Read the text and draft a config with heuristics</h2>
+  <ol class="steps">
+    <li><b>Normalise and hash</b>: strip the BOM, convert CRLF to LF, number lines from 1, compute the SHA-256.</li>
+    <li><b>Parse the header</b>: <code>Title:</code>, <code>Author:</code>, <code>Language:</code>, eBook number, and the body bounds between <code>*** START</code> and <code>*** END</code>.</li>
+    <li><b>Find heading candidates</b>: isolated lines such as <code>CHAPTER I</code>, a lone roman numeral, all-caps titles; keep the longest consistent numbered sequence.</li>
+    <li><b>Find the plain-text TOC</b> and use it to name chapters, then drop it.</li>
+    <li><b>Spot special blocks</b>: verse (short indented lines), boxed transcriber's notes, illustration markers, anthology "works".</li>
+    <li><b>Draft <code>book.yaml</code></b>: <code>draft_config()</code> turns the analysis into a first, valid config.</li>
+  </ol>
+  <p style="color:var(--muted)">No API key? <code>init</code> stops here and the draft is still buildable. The verdict is then <b>NOT REVIEWED</b>.</p>
+</section>
+
+<!-- 6. book.yaml -->
+<section class="slide">
+  <div class="kicker">The contract · <code>config.py</code> (Pydantic, strict)</div>
+  <h2>What <code>book.yaml</code> looks like</h2>
+  <div class="grid g2">
+<pre><span class="k">source:</span>   { file: book.txt, sha256: 0d6b… }
+<span class="k">meta:</span>     { title: The Gods of Mars, language: en, … }
+<span class="k">body:</span>     { start: 23, end: 9324 }   <span class="c"># inside the Gutenberg frame</span>
+<span class="k">structure:</span>
+  <span class="k">front:</span>
+    - { line: 58, kind: foreword, title: Foreword }
+  <span class="k">chapters:</span>
+    - line: 187               <span class="c"># "CHAPTER I"</span>
+      heading_lines: 2        <span class="c"># + "THE PLANT MEN"</span>
+      label: Chapter I
+      title: The Plant Men
+<span class="k">drop:</span>
+  - lines: [24, 57]
+    reason: <span class="s">"repeated title page and plain-text TOC"</span>
+  - pattern: <span class="s">'^\s*\[Illustration\]\s*$'</span>
+    reason: <span class="s">"illustration marker without caption"</span>
+<span class="k">blocks:</span>   [ { lines: [4410, 4417], kind: verse } ]
+<span class="k">typography:</span> { profile: en }
+<span class="k">cover:</span>    { mode: image, file: cache/cover/01.jpg, … }</pre>
+    <div>
+      <ul>
+        <li><b>Tree structure</b>: <code>front → works → parts → chapters → back</code>; any level may be omitted (an implicit level makes no page and no menu entry).</li>
+        <li><b>Strict schema</b>: unknown keys are errors, reported with their path (<code>structure.chapters[3]</code>).</li>
+        <li>The same schema is exported as <b>JSON Schema</b> and given to Claude as its output contract.</li>
+        <li><b>Untrusted input</b>: a patch that doesn't parse or doesn't match the source is rejected, and the rejection goes back to Claude as an issue, never a crash.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 7. The loop -->
+<section class="slide">
+  <div class="kicker">Step 2 · <span class="tag llm">LLM</span> <code>loop.py</code></div>
+  <h2>The refinement loop</h2>
+  <div class="flow" style="align-items:center">
+    <div class="node pure"><b>heuristic draft</b></div>
+    <div class="arrow">→</div>
+    <div class="node llm"><b>plan</b><small>facts + draft + excerpts<br>→ full book.yaml</small></div>
+    <div class="arrow">→</div>
+    <div class="loopbox">
+      <div class="node pure"><b>gates</b><small>build in memory,<br>check it</small></div>
+      <div class="arrow">→</div>
+      <div class="node llm"><b>review</b><small>read excerpts,<br>list issues</small></div>
+      <div class="arrow">→</div>
+      <div class="node llm"><b>patch</b><small>issues → corrected<br>book.yaml</small></div>
+    </div>
+  </div>
+  <div class="grid g3">
+    <div class="card llm"><h3>plan</h3><p>Claude gets analysis facts, the heuristic draft and short excerpts, and returns a whole <code>book.yaml</code>.</p></div>
+    <div class="card pure"><h3>gates</h3><p>The book is rendered from the current config and checked deterministically (next slide). Gate errors skip the review and go straight to patch.</p></div>
+    <div class="card llm"><h3>review → patch</h3><p>Claude reads <b>targeted excerpts</b> (chapter openings, removed blocks, longest paragraphs, flagged lines) and reports issues by line number; patch fixes them.</p></div>
+  </div>
+  <p style="color:var(--muted);margin-top:1rem">Why excerpts? A 10k-line novel is ~100k tokens per call. The heuristics already know where the risk is. A typical novel costs US$0.10–0.20 and converges in one round.</p>
+</section>
+
+<!-- 8. Gates & audit -->
+<section class="slide">
+  <div class="kicker">Step 2 · <span class="tag pure">pure</span> <code>gates.py</code> + <code>audit.py</code></div>
+  <h2>Gates: what is checked every round</h2>
+  <div class="grid g2">
+    <div>
+      <ul>
+        <li><b>Config vs. source</b>: schema valid, lines exist and are in order, regexes safe</li>
+        <li><b>Visible text</b>: no characters lost while normalising</li>
+        <li><b>Contents numbering</b>: no repeated label, no <code>Chapter XII</code> → <code>Chapter I</code></li>
+        <li><b>TOC</b>: chapters match the detected plain-text TOC</li>
+        <li><b>Paragraph shape</b>: outliers (a "paragraph" that is really a chapter)</li>
+        <li><b>Best-practices audit</b> of the rendered EPUB</li>
+        <li><b>EPUBCheck</b>: 0 errors</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Audit findings are routed by who can fix them</h3>
+      <table>
+        <tr><th>Finding</th><th>Example</th><th>Goes to</th></tr>
+        <tr><td><b>fault</b></td><td>"CHAPTER XII" printed as a paragraph</td><td>patch, with its source line</td></tr>
+        <tr><td><b>hint</b></td><td>chapter 4× median length; indented passage set as prose</td><td>review, which must answer <code>accepted</code> or <code>issue</code></td></tr>
+        <tr><td><b>package</b></td><td>a page without <code>lang</code></td><td>never to Claude: a gutenpub bug</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- 9. Stop & verdict -->
+<section class="slide">
+  <div class="kicker">Step 2 · end of the loop</div>
+  <h2>When it stops, and what it tells you</h2>
+  <div class="grid g2">
+    <div>
+      <h3>Stop reasons</h3>
+      <table>
+        <tr><td><code>converged</code></td><td>gates pass and the review finds nothing</td></tr>
+        <tr><td><code>no_progress</code></td><td>the same issues come back twice</td></tr>
+        <tr><td><code>max_iterations</code></td><td>5 rounds reached (configurable)</td></tr>
+        <tr><td><code>llm_error</code></td><td>API failure; the last valid draft is kept</td></tr>
+      </table>
+      <p style="margin-top:1rem">Each round is saved in <code>.init/iter-NN/</code> (config, gate report, issues, token usage), so you can inspect a run afterwards.</p>
+    </div>
+    <div>
+      <h3>One-line verdict, written at the top of <code>book.yaml</code></h3>
+      <table>
+        <tr><td><b style="color:var(--pure)">READY</b></td><td>reviewed, nothing left</td></tr>
+        <tr><td><b style="color:var(--accent)">REVIEW NEEDED</b></td><td>open issues or unanswered hints, listed in the header</td></tr>
+        <tr><td><b style="color:var(--muted)">NOT REVIEWED</b></td><td>heuristics only</td></tr>
+        <tr><td><b style="color:#a3231a">NOT READY</b></td><td>a gate error remains; exit status 3</td></tr>
+      </table>
+      <p style="margin-top:1rem">Claude may <b>dismiss</b> a warning with a reason instead of bending the config to silence it. Dismissals are listed for you to check.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 10. Cover -->
+<section class="slide">
+  <div class="kicker">Step 3 · <span class="tag net">network</span> <span class="tag llm">LLM</span> <code>coversearch.py</code> + <code>cover.py</code></div>
+  <h2>Finding and composing a cover</h2>
+  <div class="flow">
+    <div class="node llm"><b>cover_queries</b><small>Claude suggests searches<br>(illustrators, editions)</small></div>
+    <div class="arrow">→</div>
+    <div class="node"><b>search</b><small>Wikimedia Commons, then the Met<br>open licences only</small></div>
+    <div class="arrow">→</div>
+    <div class="node file"><b>cache/cover/</b><small>≤ 5 candidates<br>+ credits.yaml</small></div>
+    <div class="arrow">→</div>
+    <div class="node llm"><b>cover_pick</b><small>Claude sees thumbnails:<br>pick · crop · layout</small></div>
+    <div class="arrow">→</div>
+    <div class="node pure"><b>compose</b><small>1600×2560 at build time</small></div>
+  </div>
+  <ul>
+    <li>Only licences it can read and accept: public domain, CC0, CC BY, CC BY-SA. Artist, licence and source URL are required and credited.</li>
+    <li><b>crop</b> keeps just the illustration from a scan of a whole page; <b>layout: full</b> is for art that already shows the title, <b>band</b> adds a title band.</li>
+    <li>Claude may answer "none": the cover is then typographic. Polite client: 1 req/s, back-off, honest User-Agent.</li>
+  </ul>
+</section>
+
+<!-- 11. Build -->
+<section class="slide">
+  <div class="kicker">Step 4 · <span class="tag pure">pure</span> <code>build.py</code></div>
+  <h2>The build, in order</h2>
+  <div class="flow" style="font-size:0.95em">
+    <div class="node"><b>read + hash check</b></div><div class="arrow">→</div>
+    <div class="node"><b>body bounds</b></div><div class="arrow">→</div>
+    <div class="node"><b>drops</b><small>with reasons</small></div><div class="arrow">→</div>
+    <div class="node"><b>split</b><small>by structure tree</small></div>
+  </div>
+  <div class="flow" style="font-size:0.95em;margin-top:0">
+    <div class="node pure"><b>per chapter</b><small>unwrap paragraphs · <code>_x_</code> → <i>i</i> · blocks</small></div><div class="arrow">→</div>
+    <div class="node pure"><b>visible-text check</b></div><div class="arrow">→</div>
+    <div class="node pure"><b>typography</b><small>en / fr</small></div><div class="arrow">→</div>
+    <div class="node"><b>HTML</b><small>+ preview</small></div><div class="arrow">→</div>
+    <div class="node"><b>EPUB 3</b></div><div class="arrow">→</div>
+    <div class="node"><b>audit + EPUBCheck</b></div>
+  </div>
+  <div class="grid g3">
+    <div class="card"><h3>Blocks</h3><p><code>verse</code>/<code>letter</code> keep line breaks; <code>preformatted</code> keeps everything exactly; <code>quote</code> reflows each group into a paragraph.</p></div>
+    <div class="card"><h3>Visible-text check</h3><p>Compares the text with whitespace and markup markers removed, before and after normalising. Character-changing typography (curly quotes, <code>--</code> → —) runs <em>after</em> it.</p></div>
+    <div class="card"><h3>Reading design</h3><p>Cover → Project Gutenberg credits → title → rights → contents → … → PG licence → colophon. Indented, justified paragraphs; small-caps chapter openings; no forced fonts or colours.</p></div>
+  </div>
+</section>
+
+<!-- 12. Outputs -->
+<section class="slide">
+  <div class="kicker">Result</div>
+  <h2>What you get, and where it lives</h2>
+<pre>books/&lt;slug&gt;/book.txt           <span class="c"># source, as downloaded</span>
+books/&lt;slug&gt;/book.yaml          <span class="c"># the decisions + verdict header  ← review &amp; edit this</span>
+books/&lt;slug&gt;/cache/cover/      <span class="c"># cover candidates + credits.yaml</span>
+books/&lt;slug&gt;/.init/iter-NN/    <span class="c"># per-round config, gates, issues, token usage</span>
+build/&lt;slug&gt;/&lt;slug&gt;.epub        <span class="c"># the book</span>
+build/&lt;slug&gt;/html/index.html   <span class="c"># browser preview</span></pre>
+  <div class="grid g2">
+    <div class="card"><h3>Typical commands</h3>
+<pre style="margin:0"><span class="c"># one step</span>
+uv run gutenpub make pg64.txt
+
+<span class="c"># or step by step</span>
+uv run gutenpub init pg64.txt
+$EDITOR books/the-gods-of-mars/book.yaml
+uv run gutenpub build the-gods-of-mars</pre></div>
+    <div class="card"><h3>Useful flags</h3>
+      <ul>
+        <li><code>--no-llm</code>: heuristics only</li>
+        <li><code>--no-cover</code>: typographic cover, no network</li>
+        <li><code>--max-iterations N</code>, <code>--model</code></li>
+        <li><code>--force</code>: redraft an existing <code>book.yaml</code></li>
+        <li><code>gutenpub cover &lt;slug&gt;</code>: redo only the cover</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 13. Recap -->
+<section class="slide title-slide">
+  <div class="kicker">Recap</div>
+  <h2 style="font-size:clamp(2rem,3.6vw,3rem)">Decide once, build forever</h2>
+  <ol class="steps" style="max-width:52em">
+    <li><b>Analyse</b> the text with heuristics and draft <code>book.yaml</code>.</li>
+    <li><b>Refine</b> it with Claude: plan, then gates → review → patch until it converges.</li>
+    <li><b>Find a cover</b>: search open-licence art, let Claude pick and crop.</li>
+    <li><b>Review</b> the verdict and the header notes; edit <code>book.yaml</code> if needed.</li>
+    <li><b>Build</b> offline and deterministically: EPUB 3, preview, audit, EPUBCheck.</li>
+  </ol>
+  <p class="lead" style="margin-top:1.2rem">The LLM is an advisor that writes data. The build is plain, tested Python.</p>
+</section>
+
+</main>
+<nav class="nav">
+  <button id="prev" aria-label="Previous slide">←</button>
+  <span id="counter"></span>
+  <button id="next" aria-label="Next slide">→</button>
+</nav>
+<script>
+  const slides = [...document.querySelectorAll('.slide')];
+  const counter = document.getElementById('counter');
+  const progress = document.getElementById('progress');
+  let i = Math.min(Math.max(parseInt(location.hash.slice(1), 10) - 1 || 0, 0), slides.length - 1);
+  function show(n) {
+    i = Math.min(Math.max(n, 0), slides.length - 1);
+    slides.forEach((s, k) => s.classList.toggle('active', k === i));
+    counter.textContent = `${i + 1} / ${slides.length}`;
+    progress.style.width = `${((i + 1) / slides.length) * 100}%`;
+    history.replaceState(null, '', `#${i + 1}`);
+  }
+  document.addEventListener('keydown', e => {
+    if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); show(i + 1); }
+    if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); show(i - 1); }
+    if (e.key === 'Home') show(0);
+    if (e.key === 'End') show(slides.length - 1);
+  });
+  document.getElementById('prev').onclick = () => show(i - 1);
+  document.getElementById('next').onclick = () => show(i + 1);
+  show(i);
+</script>
+</body>
+</html>
