@@ -39,11 +39,11 @@ cp .env.example .env                  # then set ANTHROPIC_API_KEY=...
 
 On a book's page at [gutenberg.org](https://www.gutenberg.org/), download **Plain Text UTF-8**
 (for *The Gods of Mars*, <https://www.gutenberg.org/ebooks/64>, file `pg64.txt`). To try
-gutenpub first, five sample texts come with the tests in `tests/fixtures/books/`. This runs
+gutenpub first, four short simulated books come with the tests in `tests/fixtures/books/`. This runs
 without credentials or network:
 
 ```sh
-uv run gutenpub make tests/fixtures/books/the-eyes-have-it.txt --no-llm --no-cover
+uv run gutenpub make tests/fixtures/books/the-quiet-orchard.txt --no-llm --no-cover
 ```
 
 ## One step: `.txt` to EPUB

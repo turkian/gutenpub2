@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from typer.testing import CliRunner
 
-from conftest import BOOKS
+from conftest import FRENCH, MAGAZINE, NOVEL, STORY
 from gutenpub.analyse import analyse, draft_config
 from gutenpub.build import build_book
 from gutenpub.cleanup import clean_book
@@ -17,8 +17,8 @@ from gutenpub.source import Source
 
 
 @pytest.fixture(scope="module")
-def astounding():
-    source = Source.read(BOOKS / "astounding-1930-12.txt")
+def magazine():
+    source = Source.read(MAGAZINE)
     analysis = analyse(source)
     return source, analysis, draft_config(analysis)
 
@@ -31,14 +31,14 @@ def flattened(config):
     return parse_config(data)
 
 
-def test_anthology_draft_reads_in_order(astounding):
-    _source, _analysis, config = astounding
-    assert len(config.structure.works) == 5
+def test_anthology_draft_reads_in_order(magazine):
+    _source, _analysis, config = magazine
+    assert len(config.structure.works) == 4
     assert check_numbering(config) == []
 
 
-def test_flattened_anthology_is_an_error(astounding):
-    source, analysis, config = astounding
+def test_flattened_anthology_is_an_error(magazine):
+    source, analysis, config = magazine
     issues = check_numbering(flattened(config))
     assert len(issues) == 1
     issue = issues[0]
@@ -50,11 +50,9 @@ def test_flattened_anthology_is_an_error(astounding):
     assert "toc_numbering" in {e.code for e in report.errors}  # blocks the review: the loop must patch
 
 
-@pytest.mark.parametrize(
-    "name", ["gods-of-mars.txt", "voyage-au-centre-de-la-terre.txt", "the-eyes-have-it.txt"]
-)
-def test_ordinary_books_pass(name):
-    config = draft_config(analyse(Source.read(BOOKS / name)))
+@pytest.mark.parametrize("path", [NOVEL, FRENCH, STORY], ids=lambda p: p.stem)
+def test_ordinary_books_pass(path):
+    config = draft_config(analyse(Source.read(path)))
     assert check_numbering(config) == []
 
 
@@ -77,23 +75,23 @@ def test_repeated_label_is_an_error():
     assert len(issues) == 1 and "appears twice (lines 20 and 30)" in issues[0].message
 
 
-def test_review_sees_the_contents(astounding):
-    source, analysis, config = astounding
+def test_review_sees_the_contents(magazine):
+    source, analysis, config = magazine
     text = review_excerpts(config, clean_book(config, source), source, analysis)
     outline = text.split("contents as the reader will see it", 1)[1]
     assert (
-        outline.index("The Pirate Planet")
+        outline.index("The Drowned Moon")
         < outline.index("Chapter VIII")
-        < outline.index("The Ape-Men of Xlotli")
+        < outline.index("The Glass Men of Orrin")
     )
     assert "        Chapter I  [chapter, line" in outline  # chapters indented under their story
 
 
-def test_build_refuses_scrambled_contents(tmp_path, astounding):
-    _source, _analysis, config = astounding
-    book_dir = tmp_path / "books" / "astounding"
+def test_build_refuses_scrambled_contents(tmp_path, magazine):
+    _source, _analysis, config = magazine
+    book_dir = tmp_path / "books" / "uncharted-worlds"
     book_dir.mkdir(parents=True)
-    (book_dir / "book.txt").write_bytes((BOOKS / "astounding-1930-12.txt").read_bytes())
+    (book_dir / "book.txt").write_bytes((MAGAZINE).read_bytes())
     (book_dir / "book.yaml").write_text(dump_config(flattened(config)), encoding="utf-8")
 
     report = build_book(book_dir, tmp_path / "build", check=False)
@@ -104,7 +102,7 @@ def test_build_refuses_scrambled_contents(tmp_path, astounding):
         app,
         [
             "build",
-            "astounding",
+            "uncharted-worlds",
             "--books-dir",
             str(tmp_path / "books"),
             "--build-dir",

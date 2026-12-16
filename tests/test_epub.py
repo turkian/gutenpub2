@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from conftest import BOOKS, find_line, make_config, synthetic
+from conftest import STORY, find_line, make_config, synthetic
 from gutenpub.cleanup import clean_book
 from gutenpub.config import parse_config
 from gutenpub.epub import asset, book_identifier, build_time, epub_files, write_epub
@@ -148,7 +148,7 @@ def test_volunteers_credited_after_the_cover(verne):
 
 
 def test_full_licence_included():
-    source = Source.read(BOOKS / "all-cats-are-gray.txt")
+    source = Source.read(STORY)
     config = make_config(source)
     pages = {p.id: p for p in render(config, source).pages}
     licence = pages["licence"]
@@ -164,7 +164,7 @@ def test_full_licence_included():
     assert "<h2>Section 1. General Terms of Use and Redistributing" in licence.body
     assert '<div class="licence-text" lang="en" xml:lang="en">' in licence.body
     assert '<a href="licence.xhtml">Project Gutenberg License</a>' in pages["gutenberg"].body
-    assert "Greg Weeks, David Wilson and the Online Distributed Proofreading Team" in pages["gutenberg"].body
+    assert "Ada Finch, Tomas Reyes and the Online Distributed Proofreading Team" in pages["gutenberg"].body
     assert '<a href="licence.xhtml">' in pages["contents"].body
 
 

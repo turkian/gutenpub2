@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from conftest import BOOKS, body_bounds, find_line, make_config, synthetic
+from conftest import FRENCH, NOVEL, body_bounds, find_line, make_config, synthetic
 from gutenpub.blocks import EM_CLOSE, EM_OPEN, Caption, LineBlock, Paragraph, plain
 from gutenpub.cleanup import check_visible_text, clean_book, collect_removals
 from gutenpub.source import Source
@@ -30,24 +30,24 @@ def verne_config(verne, **extra):
 
 
 def test_source_normalised_and_sliced():
-    path = BOOKS / "gods-of-mars.txt"
+    path = NOVEL
     raw = path.read_bytes()
     assert raw.startswith(b"\xef\xbb\xbf") and b"\r\n" in raw
     source = Source.read(path)
-    assert source.line(1) == "The Project Gutenberg eBook of The Gods of Mars"
+    assert source.line(1) == "The Project Gutenberg eBook of The Lanterns of Vell"
     assert not any("\r" in line for line in source.lines)
 
     content = clean_book(make_config(source), source)
     text = all_text(content)
     assert "Project Gutenberg License" not in text and "PROJECT GUTENBERG LICENSE" not in text
-    assert "Twelve years had passed" in text
+    assert "Twenty years have passed" in text
     assert content.removals[0].reason == "Project Gutenberg header"
     assert content.removals[1].reason == "Project Gutenberg licence and footer"
 
 
 def test_build_leaves_source_intact(tmp_path, verne):
     path = tmp_path / "book.txt"
-    original = (BOOKS / "voyage-au-centre-de-la-terre.txt").read_bytes()
+    original = (FRENCH).read_bytes()
     path.write_bytes(original)
     source = Source.read(path)
     clean_book(make_config(source, "fr"), source)
@@ -230,9 +230,9 @@ def test_normalising_preserves_text(verne, gods):
 
 
 def test_full_books_preserve_text():
-    for name, language in [("gods-of-mars.txt", "en"), ("voyage-au-centre-de-la-terre.txt", "fr")]:
-        source = Source.read(BOOKS / name)
-        assert clean_book(make_config(source, language), source).issues == [], name
+    for path, language in [(NOVEL, "en"), (FRENCH, "fr")]:
+        source = Source.read(path)
+        assert clean_book(make_config(source, language), source).issues == [], path.name
 
 
 def test_lost_line_detected(verne):

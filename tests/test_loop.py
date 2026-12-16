@@ -8,7 +8,7 @@ import shutil
 import pytest
 import yaml
 
-from conftest import BOOKS, MINI
+from conftest import FRENCH, MAGAZINE, MINI, STORY
 from gutenpub.analyse import analyse, draft_config
 from gutenpub.cleanup import clean_book
 from gutenpub.config import dump_config, parse_config
@@ -182,13 +182,13 @@ def test_inspect_a_run(book):
 
 
 def test_remaining_issues_in_book_yaml_header(tmp_path):
-    source = Source.read(BOOKS / "the-eyes-have-it.txt")
+    source = Source.read(STORY)
     draft = draft_config(analyse(source))
     stuck = {
         "issues": [{"line": 40, "problem": "the editor's teaser is not the author's text", "fix": "drop"}]
     }
     client = ScriptedClient({"plan": [as_answer(draft)], "review": [stuck], "patch": [as_answer(draft)]})
-    result = init_book(BOOKS / "the-eyes-have-it.txt", tmp_path, client=client, epubcheck=False)
+    result = init_book(STORY, tmp_path, client=client, epubcheck=False)
     header = (result.book_dir / "book.yaml").read_text().split("source:")[0]
     assert "(heuristics + LLM loop)" in header and "stopped: no progress" in header
     assert "the editor's teaser is not the author's text" in header
@@ -197,15 +197,38 @@ def test_remaining_issues_in_book_yaml_header(tmp_path):
 # --------------------------------------------------------------------------- 7.2 excerpts
 
 
-def test_review_input_bounded():
-    source = Source.read(BOOKS / "voyage-au-centre-de-la-terre.txt")
+def long_french_book(tmp_path, entries_per_chapter=600):
+    """The French novel made long: the keeper's log, one numbered paragraph per night, at the end of
+    every chapter. Each line is unique, so a line of the middle can only be in the excerpts if sent."""
+    lines = FRENCH.read_text(encoding="utf-8").split("\n")
+    ends = {"II", "III", "IV", "V", "VI", "FIN"}  # the line after each chapter
+    out: list[str] = []
+    night = 0
+    for line in lines:
+        if line in ends:
+            for _ in range(entries_per_chapter):
+                night += 1
+                out += [
+                    f"Nuit {night}: mer grosse, vent d'ouest, brume au large du rocher",
+                    f"des Brumes; feu {night} allumé au crépuscule et éteint à l'aube.",
+                    "",
+                ]
+        out.append(line)
+    path = tmp_path / "long.txt"
+    path.write_text("\n".join(out), encoding="utf-8")
+    return path
+
+
+def test_review_input_bounded(tmp_path):
+    source = Source.read(long_french_book(tmp_path))
     analysis = analyse(source)
     config = draft_config(analysis)
     content = clean_book(config, source)
     text = review_excerpts(config, content, source, analysis)
     assert source.line_count > 10_000
     assert len(text) <= 41_000 < len(source.text) / 10
-    assert "    58| I" in text and "-> heading: I [chapter]" in text
+    first = analysis.chapters[0].line
+    assert f"{first:>6}| I" in text and "-> heading: I [chapter]" in text
     assert "-> removed: production credits and transcriber's notes" in text
     middle = source.line(5000).strip()
     assert middle and middle not in text  # the bulk of the book is not sent
@@ -253,7 +276,7 @@ def test_review_failure_is_not_convergence(book):
 
 
 def test_init_reports_llm_failure(tmp_path):
-    result = init_book(BOOKS / "the-eyes-have-it.txt", tmp_path, client=FailingClient(), epubcheck=False)
+    result = init_book(STORY, tmp_path, client=FailingClient(), epubcheck=False)
     assert not result.llm_used
     assert any("LLM loop failed" in w and "credit balance" in w for w in result.warnings)
     header = (result.book_dir / "book.yaml").read_text().split("source:")[0]
@@ -264,7 +287,7 @@ def test_init_reports_llm_failure(tmp_path):
 
 
 def test_verdict_ready(tmp_path):
-    source = Source.read(BOOKS / "the-eyes-have-it.txt")
+    source = Source.read(STORY)
     analysis = analyse(source)
     draft = draft_config(analysis)
     from gutenpub.gates import run_gates
@@ -276,37 +299,35 @@ def test_verdict_ready(tmp_path):
         for h in hints
     ]
     client = ScriptedClient({"plan": [as_answer(draft)], "review": [{"issues": [], "answers": answers}]})
-    result = init_book(BOOKS / "the-eyes-have-it.txt", tmp_path, client=client, epubcheck=False, cover=False)
+    result = init_book(STORY, tmp_path, client=client, epubcheck=False, cover=False)
     assert result.verdict.startswith("READY")
     assert "Status: READY" in (result.book_dir / "book.yaml").read_text().split("source:")[0]
 
 
 def test_verdict_review_needed(tmp_path):
-    source = Source.read(BOOKS / "the-eyes-have-it.txt")
+    source = Source.read(STORY)
     draft = draft_config(analyse(source))
     stuck = {
         "issues": [{"line": 40, "problem": "the editor's teaser is not the author's text", "fix": "drop"}]
     }
     client = ScriptedClient({"plan": [as_answer(draft)], "review": [stuck], "patch": [as_answer(draft)]})
-    result = init_book(BOOKS / "the-eyes-have-it.txt", tmp_path, client=client, epubcheck=False, cover=False)
+    result = init_book(STORY, tmp_path, client=client, epubcheck=False, cover=False)
     assert result.verdict.startswith("REVIEW NEEDED")
 
 
 def test_verdict_not_reviewed_without_llm(tmp_path):
-    result = init_book(BOOKS / "the-eyes-have-it.txt", tmp_path, use_llm=False, epubcheck=False, cover=False)
+    result = init_book(STORY, tmp_path, use_llm=False, epubcheck=False, cover=False)
     assert result.verdict.startswith("NOT REVIEWED")
 
 
 def test_verdict_not_ready_when_claude_leaves_the_contents_scrambled(tmp_path):
     """Claude keeps answering with the stories flattened into one chapter list: the run must say so."""
-    source = Source.read(BOOKS / "astounding-1930-12.txt")
+    source = Source.read(MAGAZINE)
     data = draft_config(analyse(source)).to_yaml_data()
     works = data["structure"].pop("works")
     data["structure"]["chapters"] = [c for w in works for c in w.get("chapters", [])]
     flat = parse_config(data)
     client = ScriptedClient({"plan": [as_answer(flat)], "patch": [as_answer(flat)] * 5})
-    result = init_book(
-        BOOKS / "astounding-1930-12.txt", tmp_path, client=client, epubcheck=False, cover=False
-    )
+    result = init_book(MAGAZINE, tmp_path, client=client, epubcheck=False, cover=False)
     assert result.verdict.startswith("NOT READY") and "toc_numbering" in result.verdict
     assert "Status: NOT READY" in (result.book_dir / "book.yaml").read_text().split("source:")[0]

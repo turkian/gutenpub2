@@ -3,7 +3,7 @@ warning Claude could not dismiss, stale heuristic notes, and open questions that
 
 from __future__ import annotations
 
-from conftest import BOOKS, make_config, synthetic
+from conftest import MAGAZINE, make_config, synthetic
 from gutenpub.analyse import analyse, draft_config
 from gutenpub.audit import audit_content
 from gutenpub.cleanup import clean_book
@@ -173,21 +173,19 @@ def test_verdict_and_book_yaml_list_dismissals(tmp_path):
 
 
 def test_heuristic_notes_left_out_once_claude_reviewed(tmp_path):
-    source_path = BOOKS / "astounding-1930-12.txt"
+    source_path = MAGAZINE
     from gutenpub.source import Source
 
     draft = draft_config(analyse(Source.read(source_path)))
-    client = ScriptedClient({"plan": [answer(draft, ["grouped the five stories"])], "review": [NO_ISSUES]})
+    client = ScriptedClient({"plan": [answer(draft, ["grouped the four stories"])], "review": [NO_ISSUES]})
     result = init_book(source_path, tmp_path, client=client, epubcheck=False, cover=False)
     header = (result.book_dir / "book.yaml").read_text().split("source:")[0]
     assert "kept before the first heading (review)" not in header
-    assert "# Claude's notes:" in header and "plan: grouped the five stories" in header
+    assert "# Claude's notes:" in header and "plan: grouped the four stories" in header
 
 
 def test_heuristic_notes_kept_without_llm(tmp_path):
-    result = init_book(
-        BOOKS / "astounding-1930-12.txt", tmp_path, use_llm=False, epubcheck=False, cover=False
-    )
+    result = init_book(MAGAZINE, tmp_path, use_llm=False, epubcheck=False, cover=False)
     assert "kept before the first heading (review)" in (result.book_dir / "book.yaml").read_text()
 
 

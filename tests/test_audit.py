@@ -203,6 +203,28 @@ def test_gutenberg_text_and_transcriber_note():
     assert any("transcriber's note" in hint for hint in audit.hints)
 
 
+def test_full_book_scale_hints():
+    """What only a whole book shows: a chapter many times longer than the others (a missed
+    heading inside it), and more indented passages than the reviewer is told about one by one."""
+    sentence = "The keeper wrote the weather in the log and trimmed the wick once more."
+    body: list[str] = []
+    for numeral, paragraphs in (("I", 40), ("II", 1200), ("III", 40), ("IV", 40)):
+        body += ["", f"CHAPTER {numeral}", ""]
+        for k in range(paragraphs):
+            body += [f"{sentence} ({k})", ""]
+            if numeral == "I" and k % 4 == 1:  # 10 letters quoted in 50 paragraphs: not the book's style
+                body += [
+                    "  “I am well,” she wrote, and the sea is calm tonight,",
+                    "  and so is the lamp.",
+                    "",
+                ]
+    source = synthetic("\n".join(body))
+    chapters = [{"line": source.lines.index(f"CHAPTER {n}") + 1} for n in ("I", "II", "III", "IV")]
+    audit = audit_content(clean_book(make_config(source, structure={"chapters": chapters}), source), source)
+    assert any("structure.chapters[1] has 1" in h and "× the median chapter" in h for h in audit.hints)
+    assert "2 more indented passage(s) are printed as ordinary paragraphs" in audit.hints
+
+
 def test_correct_books_have_no_content_faults(gods, verne):
     from gutenpub.analyse import draft_config
 

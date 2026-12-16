@@ -27,7 +27,11 @@ def no_network(monkeypatch):
 
 
 MINI = FIXTURES / "mini"
-BOOKS = FIXTURES / "books"
+BOOKS = FIXTURES / "books"  # simulated Gutenberg books, a few pages each (see books/README.md)
+NOVEL = BOOKS / "the-lanterns-of-vell.txt"  # contents list, CHAPTER I + title line, foreword; BOM, CRLF
+FRENCH = BOOKS / "le-phare-des-brumes.txt"  # lone roman numerals, guillemets, shouted one-line replies
+STORY = BOOKS / "the-quiet-orchard.txt"  # no chapters, repeated title and byline, indented quotations
+MAGAZINE = BOOKS / "uncharted-worlds-1931-06.txt"  # four stories by byline, a serial, readers' letters
 
 
 def find_line(source: Source, prefix: str, start: int = 1) -> int:
