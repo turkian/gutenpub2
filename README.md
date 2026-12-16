@@ -34,6 +34,17 @@ For the Claude steps, sign in once with the Anthropic CLI (`ant auth login`), or
 cp .env.example .env                  # then set ANTHROPIC_API_KEY=...
 ```
 
+## Get a book
+
+On a book's page at [gutenberg.org](https://www.gutenberg.org/), download **Plain Text UTF-8**
+(for *The Gods of Mars*, <https://www.gutenberg.org/ebooks/64>, file `pg64.txt`). To try
+gutenpub first, five sample texts come with the tests in `tests/fixtures/books/`. This runs
+without credentials or network:
+
+```sh
+uv run gutenpub make tests/fixtures/books/the-eyes-have-it.txt --no-llm --no-cover
+```
+
 ## One step: `.txt` to EPUB
 
 ```sh
@@ -44,6 +55,10 @@ This drafts `books/<slug>/book.yaml` (heuristics, the Claude refinement loop, co
 and then builds `build/<slug>/<slug>.epub` with a browser preview in `build/<slug>/html/`.
 If `book.yaml` already exists, it is kept and only the build runs; `--force` drafts it again.
 
+Every run ends with a verdict, also written at the top of `book.yaml`: `READY`, `REVIEW NEEDED`
+(open questions are listed in `book.yaml`), `NOT REVIEWED` (heuristics only) or `NOT READY`
+(exit status 3). See [docs/llm-loop.md](docs/llm-loop.md#verdict).
+
 ## Step by step
 
 ```sh
@@ -53,8 +68,23 @@ uv run gutenpub build the-gods-of-mars    # offline: preview + EPUB + EPUBCheck
 ```
 
 Useful options: `--no-llm` (heuristics only), `--no-cover` (text-only cover, no network),
-`--max-iterations N`, `--model`, `--no-check` (skip EPUBCheck). `gutenpub schema` prints the
-JSON Schema of `book.yaml`.
+`--max-iterations N`, `--model`, `--no-check` (skip EPUBCheck). `gutenpub cover <slug>` searches
+and chooses the cover again without touching the rest of `book.yaml`. `gutenpub schema` prints
+the JSON Schema of `book.yaml`.
+
+The Makefile wraps the same commands:
+
+| Target | Runs |
+|---|---|
+| `make book SRC=path/to/pg64.txt` | `gutenpub make` |
+| `make init SRC=path/to/pg64.txt` | `gutenpub init` |
+| `make build BOOK=<slug>` | `gutenpub build` |
+| `make check BOOK=<slug>` | EPUBCheck on the built EPUB |
+| `make test` | the test suite |
+| `make clean` | removes `build/` |
+
+Extra options go in `MAKE_ARGS`, `INIT_ARGS` or `BUILD_ARGS`, for example
+`make book SRC=pg64.txt MAKE_ARGS=--no-llm`.
 
 ## Where things live
 

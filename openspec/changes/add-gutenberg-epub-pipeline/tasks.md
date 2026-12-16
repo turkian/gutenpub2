@@ -79,7 +79,7 @@
 
 - [x] 9.1 Run `make init build check` on the three novels and the two short stories (Norton, Dick). Verify for each: 0 epubcheck errors, 0 visible-text warnings, and a spot check of the cover, contents page, chapter openings and French typography in the browser preview.
 - [ ] 9.2 Read at least one book on a real e-reader and record any problems as follow-up issues. Verify that the issues list exists, or that "no issues" is noted in the change.
-- [ ] 9.3 Write `README.md` (install, `init`/`build` workflow, environment variables, where files live, link to `docs/`). Verify by following it from a fresh clone on one sample book.
+- [x] 9.3 Write `README.md` (install, `init`/`build` workflow, environment variables, where files live, link to `docs/`). Verify by following it from a fresh clone on one sample book.
 
 ## Workflow follow-up
 
