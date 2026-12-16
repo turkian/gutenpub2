@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from conftest import make_config, synthetic
-
 from gutenpub.blocks import EM_CLOSE, EM_OPEN
 from gutenpub.cleanup import clean_book
 from gutenpub.typography import NBSP, NNBSP, PROFILES

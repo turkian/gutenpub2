@@ -11,15 +11,25 @@ from __future__ import annotations
 
 import statistics
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Any
 
-from gutenpub.analyse import Analysis, numeral_value
+from gutenpub.analyse import Analysis
+from gutenpub.audit import audit_content
 from gutenpub.blocks import BookContent, Paragraph, plain
 from gutenpub.cleanup import clean_book
-from gutenpub.config import BookConfig, ConfigError, validate_against_source
+from gutenpub.config import BookConfig, Chapter, ConfigError, Part
+from gutenpub.cover import text_cover
+from gutenpub.epub import build_time, epub_files, write_epub
+from gutenpub.epubcheck import run_epubcheck
+from gutenpub.issues import PIPELINE_CODES, GateIssue
+from gutenpub.package_audit import audit_package
+from gutenpub.pages import render_book
 from gutenpub.source import Source
+from gutenpub.text import numeral_value
+from gutenpub.validation import validate_against_source
 
 LONG_PARAGRAPH_MIN = 2500
 LONG_PARAGRAPH_FACTOR = 15
@@ -30,28 +40,10 @@ BROKEN_LINE_MIN_CHARS = 45
 SENTENCE_END = tuple('.!?:;»”"’)…—-')
 
 
-@dataclass(frozen=True)
-class GateIssue:
-    code: str
-    message: str
-    severity: Literal["error", "warning"] = "warning"
-    line: int | None = None
-
-    def __str__(self) -> str:
-        where = f" (line {self.line})" if self.line else ""
-        return f"[{self.severity}] {self.code}{where}: {self.message}"
-
-    def key(self) -> tuple:
-        return (self.code, self.line, self.message)
-
-
-PIPELINE_CODES = frozenset({"package"})  # gutenpub faults: reported, never sent to the LLM
-
-
 @dataclass
 class GateReport:
     issues: list[GateIssue] = field(default_factory=list)
-    stats: dict = field(default_factory=dict)
+    stats: dict[str, Any] = field(default_factory=dict)
     content: BookContent | None = None
     hints: list[str] = field(default_factory=list)  # suspicions for the reviewer to judge
 
@@ -72,15 +64,20 @@ class GateReport:
     def ok(self) -> bool:
         return not self.errors
 
-    def to_data(self) -> dict:
-        return {"ok": self.ok, "stats": self.stats, "issues": [vars(i) for i in self.issues], "hints": self.hints}
+    def to_data(self) -> dict[str, Any]:
+        return {
+            "ok": self.ok,
+            "stats": self.stats,
+            "issues": [vars(i) for i in self.issues],
+            "hints": self.hints,
+        }
 
 
 def chapter_count(config: BookConfig) -> int:
     return sum(len(w.chapters) + sum(len(p.chapters) for p in w.parts) for w in config.structure.works)
 
 
-def heading_number(node) -> int | None:
+def heading_number(node: Chapter | Part) -> int | None:
     """The number in a heading label: 'Chapter XII' -> 12, 'Chapitre 3' -> 3, 'IV.' -> 4."""
     words = (node.label or node.title or "").replace(".", " ").split()
     return numeral_value(words[-1]) if words else None
@@ -89,9 +86,9 @@ def heading_number(node) -> int | None:
 def check_numbering(config: BookConfig) -> list[GateIssue]:
     """Chapters or parts whose numbers go back or repeat within one list: the contents would read
     out of order (typically several works flattened into one list). One error per list."""
-    issues = []
+    issues: list[GateIssue] = []
 
-    def scan(nodes, where: str) -> None:
+    def scan(nodes: Sequence[Chapter | Part], where: str) -> None:
         previous: tuple[int, str] | None = None
         seen: dict[str, int] = {}
         for node in nodes:
@@ -103,12 +100,17 @@ def check_numbering(config: BookConfig) -> list[GateIssue]:
             elif number is not None and previous and number <= previous[0]:
                 problem = f"the numbering goes back from “{previous[1]}” to “{label}”"
             if problem:
-                issues.append(GateIssue(
-                    "toc_numbering",
-                    f"{where}: {problem}, so the contents would read out of order. If the book collects several "
-                    "works (an anthology, a magazine issue, a collection), put each one under `structure.works` "
-                    "with its title, author and its own chapters; otherwise fix the chapter list.",
-                    "error", node.line))
+                issues.append(
+                    GateIssue(
+                        "toc_numbering",
+                        f"{where}: {problem}, so the contents would read out of order. If the book "
+                        "collects several works (an anthology, a magazine issue, a collection), put "
+                        "each one under `structure.works` "
+                        "with its title, author and its own chapters; otherwise fix the chapter list.",
+                        "error",
+                        node.line,
+                    )
+                )
                 return
             seen.setdefault(label, node.line)
             if number is not None:
@@ -133,14 +135,15 @@ def check_toc(config: BookConfig, analysis: Analysis | None) -> list[GateIssue]:
     return [
         GateIssue(
             "toc_mismatch",
-            f"the table of contents (lines {analysis.toc.first}-{analysis.toc.last}) lists {entries} entries, "
+            f"the table of contents (lines {analysis.toc.first}-{analysis.toc.last}) "
+            f"lists {entries} entries, "
             f"the structure has {chapters} chapters",
             line=analysis.toc.first,
         )
     ]
 
 
-def check_paragraphs(content: BookContent) -> tuple[list[GateIssue], dict]:
+def check_paragraphs(content: BookContent) -> tuple[list[GateIssue], dict[str, Any]]:
     issues: list[GateIssue] = []
     paragraphs = [b for s in content.sections() for b in s.blocks if isinstance(b, Paragraph)]
     lengths = [len(plain(p.text)) for p in paragraphs]
@@ -151,7 +154,8 @@ def check_paragraphs(content: BookContent) -> tuple[list[GateIssue], dict]:
             issues.append(
                 GateIssue(
                     "long_paragraph",
-                    f"{length} characters (limit {limit:.0f}): paragraphs may have been merged, or this is a block",
+                    f"{length} characters (limit {limit:.0f}): paragraphs may have been merged, "
+                    "or this is a block",
                     line=paragraph.lines[0],
                 )
             )
@@ -161,8 +165,10 @@ def check_paragraphs(content: BookContent) -> tuple[list[GateIssue], dict]:
             # The signature of a broken file: one-line "paragraphs" that are full lines ending mid-sentence.
             # Short dialogue lines (Verne's whispering gallery) end with punctuation and are not counted.
             broken = [
-                p for p in own
-                if len(p.lines) == 1 and len(plain(p.text)) >= BROKEN_LINE_MIN_CHARS
+                p
+                for p in own
+                if len(p.lines) == 1
+                and len(plain(p.text)) >= BROKEN_LINE_MIN_CHARS
                 and not plain(p.text).rstrip().endswith(SENTENCE_END)
             ]
             share = len(broken) / len(own)
@@ -170,38 +176,43 @@ def check_paragraphs(content: BookContent) -> tuple[list[GateIssue], dict]:
                 issues.append(
                     GateIssue(
                         "one_line_paragraphs",
-                        f"{share:.0%} of the paragraphs in {section.path} are single full lines ending mid-sentence: "
+                        f"{share:.0%} of the paragraphs in {section.path} are single full lines "
+                        "ending mid-sentence: "
                         "blank lines probably separate every line, not paragraphs",
                         line=own[0].lines[0],
                     )
                 )
-    stats = {"paragraphs": len(lengths), "median_paragraph": median, "longest_paragraph": max(lengths, default=0)}
+    stats = {
+        "paragraphs": len(lengths),
+        "median_paragraph": median,
+        "longest_paragraph": max(lengths, default=0),
+    }
     return issues, stats
 
 
 def check_sections(content: BookContent) -> list[GateIssue]:
-    issues = []
+    issues: list[GateIssue] = []
     for section in content.sections():
         if section.level == "preamble":
             first, last = section.text_lines or (0, 0)
             issues.append(
-                GateIssue("unplaced_text", f"text before the first heading (lines {first}-{last}) is kept untitled; "
-                          "drop it with a reason, or make it a front section", line=first)
+                GateIssue(
+                    "unplaced_text",
+                    f"text before the first heading (lines {first}-{last}) is kept untitled; "
+                    "drop it with a reason, or make it a front section",
+                    line=first,
+                )
             )
         elif section.level in ("chapter", "section") and not section.blocks and not section.children:
             issues.append(GateIssue("empty_section", f"{section.path} has no text", line=section.line))
     return issues
 
 
-def check_package(config: BookConfig, content: BookContent, epubcheck: bool) -> tuple[list[GateIssue], dict]:
+def check_package(
+    config: BookConfig, content: BookContent, epubcheck: bool
+) -> tuple[list[GateIssue], dict[str, Any]]:
     """Render the EPUB as `build` would (text cover), audit it against the best practices
     and, with `epubcheck`, run EPUBCheck on it."""
-    from gutenpub.audit import audit_package
-    from gutenpub.cover import text_cover
-    from gutenpub.epub import build_time, epub_files, write_epub
-    from gutenpub.epubcheck import run_epubcheck
-    from gutenpub.html import render_book
-
     rendered = render_book(config, content, lambda page: f"{page}.xhtml", "../images/cover.jpg")
     cover = text_cover(config.meta.title, config.meta.subtitle, config.meta.author)
     files = epub_files(config.meta, rendered, cover, build_time())
@@ -215,7 +226,11 @@ def check_package(config: BookConfig, content: BookContent, epubcheck: bool) -> 
         if not result.available:
             issues.append(GateIssue("epubcheck_unavailable", "; ".join(result.messages)))
         else:
-            issues += [GateIssue("epubcheck", m, "error") for m in result.messages if m.startswith(("ERROR", "FATAL"))]
+            issues += [
+                GateIssue("epubcheck", m, "error")
+                for m in result.messages
+                if m.startswith(("ERROR", "FATAL"))
+            ]
             if not result.ok and not any(i.code == "epubcheck" for i in issues):
                 issues.append(GateIssue("epubcheck", f"{result.errors} error(s)", "error"))
     return issues, audit.stats
@@ -224,6 +239,7 @@ def check_package(config: BookConfig, content: BookContent, epubcheck: bool) -> 
 def run_gates(
     config: BookConfig, source: Source, *, analysis: Analysis | None = None, epubcheck: bool = True
 ) -> GateReport:
+    """Every deterministic check of a book.yaml; stops at the config checks when they fail."""
     report = GateReport()
     try:
         validate_against_source(config, source)
@@ -238,13 +254,16 @@ def run_gates(
     paragraph_issues, stats = check_paragraphs(content)
     report.issues += paragraph_issues
     report.issues += check_sections(content)
-    from gutenpub.audit import audit_content
-
     book_audit = audit_content(content, source)
     report.issues += book_audit.issues
     report.hints = book_audit.hints
     package_issues, package_stats = check_package(config, content, epubcheck)
     report.issues += package_issues
-    report.stats = {**stats, "chapters": chapter_count(config), "removals": len(content.removals),
-                    **book_audit.stats, **package_stats}
+    report.stats = {
+        **stats,
+        "chapters": chapter_count(config),
+        "removals": len(content.removals),
+        **book_audit.stats,
+        **package_stats,
+    }
     return report

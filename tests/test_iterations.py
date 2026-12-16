@@ -4,7 +4,6 @@ warning Claude could not dismiss, stale heuristic notes, and open questions that
 from __future__ import annotations
 
 from conftest import BOOKS, make_config, synthetic
-
 from gutenpub.analyse import analyse, draft_config
 from gutenpub.audit import audit_content
 from gutenpub.cleanup import clean_book
@@ -30,7 +29,11 @@ def book_with_contents(chapters: int = 6, wrap: int | None = 3, filler: int = 12
             lines += [f"CHAPTER {n}. Title {n}.", ""]
     lines += [""]
     for n in range(1, chapters + 1):
-        lines += [f"CHAPTER {n}.", ""] + [f"Sentence {k} of chapter {n} goes on here." for k in range(filler)] + [""]
+        lines += (
+            [f"CHAPTER {n}.", ""]
+            + [f"Sentence {k} of chapter {n} goes on here." for k in range(filler)]
+            + [""]
+        )
     return synthetic("\n".join(lines))
 
 
@@ -60,10 +63,28 @@ def test_long_contents_list_is_dropped_whole():
 
 def short_story():
     """An untitled opening the gates warn about (`unplaced_text`), then two chapters."""
-    source = synthetic("\n".join(["", "A NOTE FROM THE AUTHOR", "", "Read this first, it matters.", "",
-                                  "CHAPTER I", "", "The first chapter text runs on.", "",
-                                  "CHAPTER II", "", "The second chapter text runs on.", ""]))
-    chapters = [{"line": source.lines.index(f"CHAPTER {n}") + 1, "label": f"Chapter {n}"} for n in ("I", "II")]
+    source = synthetic(
+        "\n".join(
+            [
+                "",
+                "A NOTE FROM THE AUTHOR",
+                "",
+                "Read this first, it matters.",
+                "",
+                "CHAPTER I",
+                "",
+                "The first chapter text runs on.",
+                "",
+                "CHAPTER II",
+                "",
+                "The second chapter text runs on.",
+                "",
+            ]
+        )
+    )
+    chapters = [
+        {"line": source.lines.index(f"CHAPTER {n}") + 1, "label": f"Chapter {n}"} for n in ("I", "II")
+    ]
     return source, make_config(source, structure={"chapters": chapters})
 
 
@@ -71,30 +92,47 @@ def test_warning_dismissed_with_a_reason_ends_the_run_ready(tmp_path):
     source, config = short_story()
     first = source.lines.index("A NOTE FROM THE AUTHOR") + 1
     reason = "the author's note is part of the book and reads well before Chapter I"
-    client = ScriptedClient({
-        "plan": [answer(config)],
-        "review": [NO_ISSUES],
-        "patch": [answer(config, ["kept the note"], [{"code": "unplaced_text", "line": first - 1, "reason": reason},
-                                                    {"code": "unplaced_text", "line": first, "reason": reason}])],
-    })
+    client = ScriptedClient(
+        {
+            "plan": [answer(config)],
+            "review": [NO_ISSUES],
+            "patch": [
+                answer(
+                    config,
+                    ["kept the note"],
+                    [
+                        {"code": "unplaced_text", "line": first - 1, "reason": reason},
+                        {"code": "unplaced_text", "line": first, "reason": reason},
+                    ],
+                )
+            ],
+        }
+    )
     (tmp_path / "b").mkdir()
     outcome = run_loop(tmp_path / "b", source, analyse(source), config, client=client, epubcheck=False)
     assert outcome.stop_reason == "converged"
     assert len(outcome.dismissed) == 1 and reason in outcome.dismissed[0]
     assert any("refused" in note for note in outcome.notes)  # the dismissal with the wrong line
     second_review = [p for step, p in client.prompts if step == "review"][1]
-    assert "dismissed warning:" in second_review and "unplaced_text" not in second_review.split("Excerpts")[0].split(
-        "Findings of the deterministic checks:")[1].split("Notes from")[0]
+    assert (
+        "dismissed warning:" in second_review
+        and "unplaced_text"
+        not in second_review.split("Excerpts")[0]
+        .split("Findings of the deterministic checks:")[1]
+        .split("Notes from")[0]
+    )
 
 
 def test_errors_and_review_findings_cannot_be_dismissed(tmp_path):
     source, config = short_story()
     finding = {"issues": [{"line": 10, "problem": "a heading is wrong", "fix": "fix it"}]}
-    client = ScriptedClient({
-        "plan": [answer(config)],
-        "review": [finding],
-        "patch": [answer(config, [], [{"code": "review", "line": 10, "reason": "it is fine"}])],
-    })
+    client = ScriptedClient(
+        {
+            "plan": [answer(config)],
+            "review": [finding],
+            "patch": [answer(config, [], [{"code": "review", "line": 10, "reason": "it is fine"}])],
+        }
+    )
     (tmp_path / "b").mkdir()
     outcome = run_loop(tmp_path / "b", source, analyse(source), config, client=client, epubcheck=False)
     assert outcome.dismissed == []
@@ -102,7 +140,7 @@ def test_errors_and_review_findings_cannot_be_dismissed(tmp_path):
 
 
 def test_verdict_and_book_yaml_list_dismissals(tmp_path):
-    source, config = short_story()
+    source, _config = short_story()
     path = tmp_path / "story.txt"
     path.write_text(source.text, encoding="utf-8")
     from gutenpub.gates import run_gates
@@ -111,15 +149,24 @@ def test_verdict_and_book_yaml_list_dismissals(tmp_path):
     source = Source.read(path)
     analysis = analyse(source)
     draft = draft_config(analysis)
-    warnings = [i for i in run_gates(draft, source, analysis=analysis, epubcheck=False).issues
-                if i.severity == "warning" and i.code not in ("review", "package")]
+    warnings = [
+        i
+        for i in run_gates(draft, source, analysis=analysis, epubcheck=False).issues
+        if i.severity == "warning" and i.code not in ("review", "package")
+    ]
     assert warnings, "the fixture needs a deterministic warning"
-    dismissals = [{"code": w.code, "line": w.line or 0, "reason": "checked: correct for this story"} for w in warnings]
-    client = ScriptedClient({"plan": [answer(draft)], "review": [NO_ISSUES], "patch": [answer(draft, [], dismissals)]})
+    dismissals = [
+        {"code": w.code, "line": w.line or 0, "reason": "checked: correct for this story"} for w in warnings
+    ]
+    client = ScriptedClient(
+        {"plan": [answer(draft)], "review": [NO_ISSUES], "patch": [answer(draft, [], dismissals)]}
+    )
     result = init_book(path, tmp_path / "books", client=client, epubcheck=False, cover=False)
     assert result.verdict.startswith("READY") and "dismissed with a reason" in result.verdict
     text = (result.book_dir / "book.yaml").read_text()
-    assert "# Warnings Claude dismissed, with the reason:" in text and "checked: correct for this story" in text
+    assert (
+        "# Warnings Claude dismissed, with the reason:" in text and "checked: correct for this story" in text
+    )
 
 
 # --------------------------------------------------------------------------- 3. stale notes
@@ -138,7 +185,9 @@ def test_heuristic_notes_left_out_once_claude_reviewed(tmp_path):
 
 
 def test_heuristic_notes_kept_without_llm(tmp_path):
-    result = init_book(BOOKS / "astounding-1930-12.txt", tmp_path, use_llm=False, epubcheck=False, cover=False)
+    result = init_book(
+        BOOKS / "astounding-1930-12.txt", tmp_path, use_llm=False, epubcheck=False, cover=False
+    )
     assert "kept before the first heading (review)" in (result.book_dir / "book.yaml").read_text()
 
 
@@ -147,10 +196,14 @@ def test_heuristic_notes_kept_without_llm(tmp_path):
 
 def hymn_book():
     body = ["", "CHAPTER I", "", "The chaplain gave out the hymn, and the congregation sang.", ""]
-    body += ["  The ribs and terrors in the whale, Arched over me a dismal gloom,",
-             "  While all God's sun-lit waves rolled by.", "",
-             "  I saw the opening maw of hell, With endless pains and sorrows there;",
-             "  Which none but they that feel can tell.", ""]
+    body += [
+        "  The ribs and terrors in the whale, Arched over me a dismal gloom,",
+        "  While all God's sun-lit waves rolled by.",
+        "",
+        "  I saw the opening maw of hell, With endless pains and sorrows there;",
+        "  Which none but they that feel can tell.",
+        "",
+    ]
     for k in range(8):
         body += [f"Ordinary paragraph {k} of the chapter, long enough to read as prose text.", ""]
     body += ["", "CHAPTER II", "", "More text.", ""]
@@ -175,8 +228,13 @@ def test_indented_hint_says_quote_when_lines_run_to_the_wrap_width():
 
 def test_indented_hint_says_verse_when_lines_stop_short():
     body = ["", "CHAPTER I", "", "The sailors struck up their song as the anchor came home.", ""]
-    body += ["  Farewell and adieu to you,", "  Spanish ladies,", "  Farewell and adieu to you,",
-             "  ladies of Spain!", ""]
+    body += [
+        "  Farewell and adieu to you,",
+        "  Spanish ladies,",
+        "  Farewell and adieu to you,",
+        "  ladies of Spain!",
+        "",
+    ]
     for k in range(8):
         body += [f"Ordinary paragraph {k} of the chapter, long enough to read as prose text.", ""]
     body += ["", "CHAPTER II", "", "More text.", ""]
@@ -202,7 +260,10 @@ def test_open_question_reaches_the_review_with_its_lines(tmp_path):
 
 def test_cited_lines():
     assert cited_lines(["see line 12 and lines 30-33", "lines 5 to 9", "line 99999"], 1000) == [
-        (12, 12), (30, 33), (5, 9)]
+        (12, 12),
+        (30, 33),
+        (5, 9),
+    ]
 
 
 # --------------------------------------------------------------------------- quote blocks and answers
@@ -223,8 +284,15 @@ def test_quote_block_reflows_and_sets_apart():
     block = next(b for s in content.sections() for b in s.blocks if isinstance(b, LineBlock))
     assert block.kind == "quote"
     assert [r for r in block.rows if r] == [
-        "The ribs and terrors in the whale, Arched over me a dismal gloom, While all God’s sun-lit waves rolled by.",
-        "I saw the opening maw of hell, With endless pains and sorrows there; Which none but they that feel can tell."]
+        (
+            "The ribs and terrors in the whale, Arched over me a dismal gloom, "
+            "While all God’s sun-lit waves rolled by."
+        ),
+        (
+            "I saw the opening maw of hell, With endless pains and sorrows there; "
+            "Which none but they that feel can tell."
+        ),
+    ]
     html = render_block(block)
     assert html.startswith('<blockquote class="quote"><p>The ribs') and html.count("<p>") == 2
     assert not any("are indented" in h for h in audit_content(content, source).hints)
@@ -248,8 +316,16 @@ def test_review_answers_kept_and_unanswered_hint_needs_review(tmp_path):
     assert result.verdict.startswith("REVIEW NEEDED")
     assert "hint the review did not answer: lines" in (result.book_dir / "book.yaml").read_text()
 
-    reply = {"issues": [], "answers": [{"about": f"lines {first}-{first + 4}: the hymn", "decision": "accepted",
-                                        "reason": "kept as prose on purpose"}]}
+    reply = {
+        "issues": [],
+        "answers": [
+            {
+                "about": f"lines {first}-{first + 4}: the hymn",
+                "decision": "accepted",
+                "reason": "kept as prose on purpose",
+            }
+        ],
+    }
     answered = ScriptedClient({"plan": [answer(config)], "review": [reply]})
     result = init_book(path, tmp_path / "b", client=answered, epubcheck=False, cover=False, force=True)
     assert result.verdict.startswith("READY")
@@ -259,12 +335,30 @@ def test_review_answers_kept_and_unanswered_hint_needs_review(tmp_path):
 
 
 def test_preformatted_keeps_spacing_and_characters():
-    source = synthetic("\n".join(["", "CHAPTER I", "", "The professor read the cipher:", "",
-                                  "    a_b_  c  , d", "    e     _f_g  ; h", "", "He frowned.", ""]))
+    source = synthetic(
+        "\n".join(
+            [
+                "",
+                "CHAPTER I",
+                "",
+                "The professor read the cipher:",
+                "",
+                "    a_b_  c  , d",
+                "    e     _f_g  ; h",
+                "",
+                "He frowned.",
+                "",
+            ]
+        )
+    )
     first = source.lines.index("    a_b_  c  , d") + 1
-    config = make_config(source, language="fr", typography={"profile": "fr"},
-                         structure={"chapters": [{"line": source.lines.index("CHAPTER I") + 1}]},
-                         blocks=[{"lines": [first, first + 1], "kind": "preformatted"}])
+    config = make_config(
+        source,
+        language="fr",
+        typography={"profile": "fr"},
+        structure={"chapters": [{"line": source.lines.index("CHAPTER I") + 1}]},
+        blocks=[{"lines": [first, first + 1], "kind": "preformatted"}],
+    )
     from gutenpub.blocks import LineBlock
 
     content = clean_book(config, source)

@@ -9,13 +9,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from conftest import BOOKS, find_line, make_config, synthetic
 from PIL import Image
 
+from conftest import BOOKS, find_line, make_config, synthetic
 from gutenpub.cleanup import clean_book
 from gutenpub.config import parse_config
-from gutenpub.epub import asset, book_identifier, epub_files, write_epub
-from gutenpub.html import render_book
+from gutenpub.epub import asset, book_identifier, build_time, epub_files, write_epub
+from gutenpub.pages import render_book
 from gutenpub.source import Source
 
 MODIFIED = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
@@ -36,17 +36,30 @@ def render(config, source, ext="xhtml"):
 
 def gods_config(gods, **extra):
     chapters = [
-        {"line": gods.lines.index("CHAPTER I") + 1, "heading_lines": 2, "label": "Chapter I", "title": "The Plant Men"},
+        {
+            "line": gods.lines.index("CHAPTER I") + 1,
+            "heading_lines": 2,
+            "label": "Chapter I",
+            "title": "The Plant Men",
+        },
         {"line": gods.lines.index("CHAPTER II") + 1, "heading_lines": 2, "label": "Chapter II"},
     ]
     data = {
-        "structure": {"front": [{"line": find_line(gods, "FOREWORD"), "kind": "foreword", "title": "Foreword"}],
-                      "chapters": chapters},
-        "drop": [{"lines": [23, find_line(gods, "FOREWORD") - 1], "reason": "title page and table of contents"}],
+        "structure": {
+            "front": [{"line": find_line(gods, "FOREWORD"), "kind": "foreword", "title": "Foreword"}],
+            "chapters": chapters,
+        },
+        "drop": [
+            {"lines": [23, find_line(gods, "FOREWORD") - 1], "reason": "title page and table of contents"}
+        ],
     }
     data.update(extra)
     config = make_config(gods, **data)
-    config.meta.title, config.meta.author, config.meta.gutenberg_id = "The Gods of Mars", "Edgar Rice Burroughs", 64
+    config.meta.title, config.meta.author, config.meta.gutenberg_id = (
+        "The Gods of Mars",
+        "Edgar Rice Burroughs",
+        64,
+    )
     return config
 
 
@@ -78,8 +91,13 @@ def spine_ids(opf: str) -> list[str]:
 
 
 def test_cover_credit_on_rights_and_colophon(gods):
-    cover = {"mode": "image", "file": "cache/cover/1.jpg", "artist": "Édouard Riou", "licence": "public domain",
-             "source_url": "https://commons.wikimedia.org/wiki/File:Riou.jpg"}
+    cover = {
+        "mode": "image",
+        "file": "cache/cover/1.jpg",
+        "artist": "Édouard Riou",
+        "licence": "public domain",
+        "source_url": "https://commons.wikimedia.org/wiki/File:Riou.jpg",
+    }
     rendered = render(gods_config(gods, cover=cover), gods)
     pages = {p.id: p for p in rendered.pages}
     for page_id in ("rights", "colophon"):
@@ -120,8 +138,13 @@ def test_volunteers_credited_after_the_cover(verne):
     assert "<dt>Date de publication</dt><dd>December 1, 2003</dd>" in body
     assert "<dt>Dernière mise à jour</dt><dd>May 12, 2023</dd>" in body
     # The 1.E.1 sentence, word for word and marked as English in a French book.
-    assert '<blockquote class="pg-notice" lang="en" xml:lang="en"><p>This ebook is for the use of anyone' in body
-    assert "you will have to check the laws of the country where you are located before using this eBook." in body
+    assert (
+        '<blockquote class="pg-notice" lang="en" xml:lang="en"><p>This ebook is for the use of anyone' in body
+    )
+    assert (
+        "you will have to check the laws of the country where you are located before using this eBook."
+        in body
+    )
 
 
 def test_full_licence_included():
@@ -130,8 +153,12 @@ def test_full_licence_included():
     pages = {p.id: p for p in render(config, source).pages}
     licence = pages["licence"]
     assert licence.matter == "backmatter" and list(pages)[-2:] == ["licence", "colophon"]
-    for text in ("THE FULL PROJECT GUTENBERG LICENSE", "Section 1. General Terms of Use", "1.E.1. The following",
-                 "Section 5. General Information About Project Gutenberg"):
+    for text in (
+        "THE FULL PROJECT GUTENBERG LICENSE",
+        "Section 1. General Terms of Use",
+        "1.E.1. The following",
+        "Section 5. General Information About Project Gutenberg",
+    ):
         assert text in licence.body, text
     assert "*** END OF" not in licence.body
     assert "<h2>Section 1. General Terms of Use and Redistributing" in licence.body
@@ -148,8 +175,13 @@ def test_rights_page_no_longer_says_removed(gods):
 
 def test_no_gutenberg_pages_for_another_source():
     source = Source.from_text("A STORY\n\nOnce upon a time.\n\nThe end.\n")
-    config = parse_config({"source": {"sha256": source.sha256}, "body": {"start": 1, "end": 5},
-                           "meta": {"title": "A Story", "author": "Me", "language": "en"}})
+    config = parse_config(
+        {
+            "source": {"sha256": source.sha256},
+            "body": {"start": 1, "end": 5},
+            "meta": {"title": "A Story", "author": "Me", "language": "en"},
+        }
+    )
     ids = [p.id for p in render(config, source).pages]
     assert "gutenberg" not in ids and "licence" not in ids
 
@@ -171,8 +203,18 @@ def test_title_page(gods):
 def test_novel_without_parts_spine(gods, cover_jpeg):
     files = epub_files(gods_config(gods).meta, render(gods_config(gods), gods), cover_jpeg, MODIFIED)
     ids = spine_ids(opf_of(files))
-    assert ids == ["cover", "gutenberg", "title", "rights", "contents", "front-001", "chapter-001", "chapter-002",
-                   "licence", "colophon"]
+    assert ids == [
+        "cover",
+        "gutenberg",
+        "title",
+        "rights",
+        "contents",
+        "front-001",
+        "chapter-001",
+        "chapter-002",
+        "licence",
+        "colophon",
+    ]
     assert not any(i.startswith("part") for i in ids)
 
 
@@ -203,13 +245,18 @@ def test_every_page_is_xhtml_and_metadata(gods, cover_jpeg):
     opf = opf_of(epub_files(config.meta, render(config, gods), cover_jpeg, MODIFIED))
     for href, media in re.findall(r'href="(text/[^"]+)" media-type="([^"]+)"', opf):
         assert media == "application/xhtml+xml", href
-    for expected in ('<dc:title id="title">The Gods of Mars</dc:title>',
-                     '<dc:creator id="creator">Edgar Rice Burroughs</dc:creator>',
-                     '<meta refines="#creator" property="role" scheme="marc:relators">aut</meta>',
-                     '<meta refines="#creator" property="file-as">Burroughs, Edgar Rice</meta>',
-                     "<dc:language>en</dc:language>", "https://www.gutenberg.org/ebooks/64",
-                     "<dc:rights>", 'properties="cover-image"', '<meta name="cover" content="cover-image"/>',
-                     '<meta property="dcterms:modified">2026-12-15T12:00:00Z</meta>'):
+    for expected in (
+        '<dc:title id="title">The Gods of Mars</dc:title>',
+        '<dc:creator id="creator">Edgar Rice Burroughs</dc:creator>',
+        '<meta refines="#creator" property="role" scheme="marc:relators">aut</meta>',
+        '<meta refines="#creator" property="file-as">Burroughs, Edgar Rice</meta>',
+        "<dc:language>en</dc:language>",
+        "https://www.gutenberg.org/ebooks/64",
+        "<dc:rights>",
+        'properties="cover-image"',
+        '<meta name="cover" content="cover-image"/>',
+        '<meta property="dcterms:modified">2026-12-15T12:00:00Z</meta>',
+    ):
         assert expected in opf
 
 
@@ -229,7 +276,9 @@ def test_reader_friendly_stylesheet():
 
 def test_mimetype_first_and_stored(tmp_path, gods, cover_jpeg):
     path = tmp_path / "book.epub"
-    write_epub(path, epub_files(gods_config(gods).meta, render(gods_config(gods), gods), cover_jpeg, MODIFIED))
+    write_epub(
+        path, epub_files(gods_config(gods).meta, render(gods_config(gods), gods), cover_jpeg, MODIFIED)
+    )
     with zipfile.ZipFile(path) as archive:
         first = archive.infolist()[0]
         assert first.filename == "mimetype" and first.compress_type == zipfile.ZIP_STORED
@@ -243,13 +292,21 @@ def test_rebuild_is_byte_identical(tmp_path, gods, cover_jpeg):
     outputs = []
     for run in ("a", "b"):
         config = gods_config(gods)
-        write_epub(tmp_path / run / "book.epub", epub_files(config.meta, render(config, gods), cover_jpeg, MODIFIED))
-        outputs.append({p.relative_to(tmp_path / run): p.read_bytes() for p in (tmp_path / run).rglob("*") if p.is_file()})
+        write_epub(
+            tmp_path / run / "book.epub", epub_files(config.meta, render(config, gods), cover_jpeg, MODIFIED)
+        )
+        outputs.append(
+            {
+                p.relative_to(tmp_path / run): p.read_bytes()
+                for p in (tmp_path / run).rglob("*")
+                if p.is_file()
+            }
+        )
     assert outputs[0] == outputs[1]
     assert Path("book.epub") in outputs[0]
 
 
-# --------------------------------------------------------------------------- 10.2 / 10.3 reading design, accessibility
+# ------------------------------------------------------------- 10.2 / 10.3 reading design, accessibility
 
 
 def page_body(rendered, page_id: str) -> str:
@@ -259,7 +316,9 @@ def page_body(rendered, page_id: str) -> str:
 def test_chapter_opening(gods):
     rendered = render(gods_config(gods), gods)
     body = page_body(rendered, "chapter-001")
-    assert body.startswith('<h1><span class="label">Chapter I</span> <span class="title">The Plant Men</span></h1>')
+    assert body.startswith(
+        '<h1><span class="label">Chapter I</span> <span class="title">The Plant Men</span></h1>'
+    )
     first, second = re.findall(r"<p[^>]*>.*?</p>", body)[:2]
     assert first.startswith('<p class="first"><span class="lead">As I stood upon</span> the bluff')
     assert second.startswith("<p>")  # later paragraphs are indented
@@ -272,15 +331,25 @@ def test_no_indent_after_break_and_lead_respects_emphasis():
     from gutenpub.blocks import EM_CLOSE, EM_OPEN, Break, Paragraph
     from gutenpub.html import lead_in, render_blocks
 
-    html_text = render_blocks([Paragraph("One two three four five.", [1]), Paragraph("Next.", [3]), Break(5),
-                               Paragraph("After the break.", [7])], lead=True)
+    html_text = render_blocks(
+        [
+            Paragraph("One two three four five.", [1]),
+            Paragraph("Next.", [3]),
+            Break(5),
+            Paragraph("After the break.", [7]),
+        ],
+        lead=True,
+    )
     assert html_text.splitlines() == [
         '<p class="first"><span class="lead">One two three</span> four five.</p>',
         "<p>Next.</p>",
         '<hr class="break"/>',
         '<p class="first">After the break.</p>',
     ]
-    assert lead_in(f"It was {EM_OPEN}Saknussemm{EM_CLOSE} who wrote") == ("It was", f" {EM_OPEN}Saknussemm{EM_CLOSE} who wrote")
+    assert lead_in(f"It was {EM_OPEN}Saknussemm{EM_CLOSE} who wrote") == (
+        "It was",
+        f" {EM_OPEN}Saknussemm{EM_CLOSE} who wrote",
+    )
     assert lead_in(f"{EM_OPEN}Rubens{EM_CLOSE} said") == ("", f"{EM_OPEN}Rubens{EM_CLOSE} said")
     assert lead_in("— Mais oui, dit-il.") == ("— Mais oui,", " dit-il.")
 
@@ -301,9 +370,24 @@ def test_accessibility_metadata(gods, cover_jpeg):
     config = gods_config(gods)
     files = dict(epub_files(config.meta, render(config, gods), cover_jpeg, MODIFIED))
     opf = files["OEBPS/content.opf"].decode()
-    for prop in ("accessMode", "accessModeSufficient", "accessibilityFeature", "accessibilityHazard",
-                 "accessibilitySummary"):
+    for prop in (
+        "accessMode",
+        "accessModeSufficient",
+        "accessibilityFeature",
+        "accessibilityHazard",
+        "accessibilitySummary",
+    ):
         assert f'<meta property="schema:{prop}">' in opf
     cover = files["OEBPS/text/cover.xhtml"].decode()
     assert 'role="img" aria-label="Cover of The Gods of Mars by Edgar Rice Burroughs"' in cover
     assert "<title>Cover of The Gods of Mars by Edgar Rice Burroughs</title>" in cover
+
+
+@pytest.mark.parametrize(
+    ("epoch", "fixed"), [("86400", True), (" 86400 ", True), ("", False), ("soon", False), ("-5", False)]
+)
+def test_build_time_reads_source_date_epoch_only_when_valid(monkeypatch, epoch, fixed):
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", epoch)
+    when = build_time()
+    assert (when == datetime(1970, 1, 2, tzinfo=UTC)) is fixed
+    assert when.tzinfo is UTC and when.microsecond == 0

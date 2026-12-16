@@ -7,12 +7,12 @@ import shutil
 
 import pytest
 import yaml
-from conftest import BOOKS, MINI
 
+from conftest import BOOKS, MINI
 from gutenpub.analyse import analyse, draft_config
+from gutenpub.cleanup import clean_book
 from gutenpub.config import dump_config, parse_config
 from gutenpub.excerpts import review_excerpts
-from gutenpub.cleanup import clean_book
 from gutenpub.init import init_book
 from gutenpub.llm import ScriptedClient, Usage, render, system_prompt
 from gutenpub.loop import run_loop
@@ -41,8 +41,15 @@ def without_drops(config):
 
 
 NO_ISSUES = {"issues": []}
-NOTES_KEPT = {"issues": [{"line": 42, "problem": "The editor's notes are left in the book.",
-                          "fix": "Drop lines 30-46 as production credits."}]}
+NOTES_KEPT = {
+    "issues": [
+        {
+            "line": 42,
+            "problem": "The editor's notes are left in the book.",
+            "fix": "Drop lines 30-46 as production credits.",
+        }
+    ]
+}
 
 
 def run(book, client, **kwargs):
@@ -54,7 +61,7 @@ def run(book, client, **kwargs):
 
 
 def test_prompts_render_and_usage_recorded(book):
-    _, _, analysis, draft = book
+    _, _, _analysis, draft = book
     client = ScriptedClient({"plan": [as_answer(draft)], "review": [NO_ISSUES]})
     outcome = run(book, client)
     steps = [step for step, _ in client.prompts]
@@ -77,11 +84,13 @@ def test_converged(book):
 
 def test_issue_fixed_in_a_later_iteration(book):
     book_dir, _, _, draft = book
-    client = ScriptedClient({
-        "plan": [as_answer(without_drops(draft))],
-        "review": [NOTES_KEPT, NO_ISSUES],
-        "patch": [as_answer(draft, ["drop lines 30-46: production credits"])],
-    })
+    client = ScriptedClient(
+        {
+            "plan": [as_answer(without_drops(draft))],
+            "review": [NOTES_KEPT, NO_ISSUES],
+            "patch": [as_answer(draft, ["drop lines 30-46: production credits"])],
+        }
+    )
     outcome = run(book, client)
     assert (outcome.iterations, outcome.stop_reason) == (2, "converged")
     assert any(d.reason == "production credits and transcriber's notes" for d in outcome.config.drop)
@@ -94,11 +103,13 @@ def test_issue_fixed_in_a_later_iteration(book):
 def test_invalid_patch_keeps_last_valid_config(book):
     book_dir, _, _, draft = book
     broken = {"book_yaml": "structure:\n  chapters: not-a-list\n", "notes": ["oops"]}
-    client = ScriptedClient({
-        "plan": [as_answer(without_drops(draft))],
-        "review": [NOTES_KEPT, NOTES_KEPT, NO_ISSUES],
-        "patch": [broken, as_answer(draft)],
-    })
+    client = ScriptedClient(
+        {
+            "plan": [as_answer(without_drops(draft))],
+            "review": [NOTES_KEPT, NOTES_KEPT, NO_ISSUES],
+            "patch": [broken, as_answer(draft)],
+        }
+    )
     outcome = run(book, client)
     assert outcome.stop_reason == "converged" and outcome.iterations == 3
     second = book_dir / ".init" / "iter-02"
@@ -141,12 +152,17 @@ def test_max_iterations(book):
 
 def test_inspect_a_run(book):
     book_dir, _, _, draft = book
-    client = ScriptedClient({
-        "plan": [as_answer(without_drops(draft))],
-        "review": [NOTES_KEPT, {"issues": [{"line": 51, "problem": "author line kept", "fix": "drop 51"}]},
-                   NO_ISSUES],
-        "patch": [as_answer(without_drops(draft)), as_answer(draft)],
-    })
+    client = ScriptedClient(
+        {
+            "plan": [as_answer(without_drops(draft))],
+            "review": [
+                NOTES_KEPT,
+                {"issues": [{"line": 51, "problem": "author line kept", "fix": "drop 51"}]},
+                NO_ISSUES,
+            ],
+            "patch": [as_answer(without_drops(draft)), as_answer(draft)],
+        }
+    )
     outcome = run(book, client)
     folders = sorted(p.name for p in (book_dir / ".init").iterdir() if p.is_dir())
     assert folders == ["iter-01", "iter-02", "iter-03"]
@@ -168,7 +184,9 @@ def test_inspect_a_run(book):
 def test_remaining_issues_in_book_yaml_header(tmp_path):
     source = Source.read(BOOKS / "the-eyes-have-it.txt")
     draft = draft_config(analyse(source))
-    stuck = {"issues": [{"line": 40, "problem": "the editor's teaser is not the author's text", "fix": "drop"}]}
+    stuck = {
+        "issues": [{"line": 40, "problem": "the editor's teaser is not the author's text", "fix": "drop"}]
+    }
     client = ScriptedClient({"plan": [as_answer(draft)], "review": [stuck], "patch": [as_answer(draft)]})
     result = init_book(BOOKS / "the-eyes-have-it.txt", tmp_path, client=client, epubcheck=False)
     header = (result.book_dir / "book.yaml").read_text().split("source:")[0]
@@ -253,8 +271,10 @@ def test_verdict_ready(tmp_path):
 
     hints = run_gates(draft, source, analysis=analysis, epubcheck=False).hints
     assert hints  # the story's quoted passages are indented
-    answers = [{"about": h.split(" are ")[0], "decision": "accepted", "reason": "a quotation, fine as text"}
-               for h in hints]
+    answers = [
+        {"about": h.split(" are ")[0], "decision": "accepted", "reason": "a quotation, fine as text"}
+        for h in hints
+    ]
     client = ScriptedClient({"plan": [as_answer(draft)], "review": [{"issues": [], "answers": answers}]})
     result = init_book(BOOKS / "the-eyes-have-it.txt", tmp_path, client=client, epubcheck=False, cover=False)
     assert result.verdict.startswith("READY")
@@ -264,7 +284,9 @@ def test_verdict_ready(tmp_path):
 def test_verdict_review_needed(tmp_path):
     source = Source.read(BOOKS / "the-eyes-have-it.txt")
     draft = draft_config(analyse(source))
-    stuck = {"issues": [{"line": 40, "problem": "the editor's teaser is not the author's text", "fix": "drop"}]}
+    stuck = {
+        "issues": [{"line": 40, "problem": "the editor's teaser is not the author's text", "fix": "drop"}]
+    }
     client = ScriptedClient({"plan": [as_answer(draft)], "review": [stuck], "patch": [as_answer(draft)]})
     result = init_book(BOOKS / "the-eyes-have-it.txt", tmp_path, client=client, epubcheck=False, cover=False)
     assert result.verdict.startswith("REVIEW NEEDED")
@@ -283,6 +305,8 @@ def test_verdict_not_ready_when_claude_leaves_the_contents_scrambled(tmp_path):
     data["structure"]["chapters"] = [c for w in works for c in w.get("chapters", [])]
     flat = parse_config(data)
     client = ScriptedClient({"plan": [as_answer(flat)], "patch": [as_answer(flat)] * 5})
-    result = init_book(BOOKS / "astounding-1930-12.txt", tmp_path, client=client, epubcheck=False, cover=False)
+    result = init_book(
+        BOOKS / "astounding-1930-12.txt", tmp_path, client=client, epubcheck=False, cover=False
+    )
     assert result.verdict.startswith("NOT READY") and "toc_numbering" in result.verdict
     assert "Status: NOT READY" in (result.book_dir / "book.yaml").read_text().split("source:")[0]

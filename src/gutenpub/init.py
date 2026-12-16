@@ -7,10 +7,16 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from gutenpub.analyse import Analysis, analyse, draft_config, slugify
+from gutenpub.analyse import Analysis, analyse, draft_config
 from gutenpub.config import BookConfig, dump_config
+from gutenpub.coversearch import find_cover
+from gutenpub.coversources import Http
 from gutenpub.gates import GateReport, run_gates
+from gutenpub.gutenberg import parse_header
+from gutenpub.llm import AnthropicClient, Client
+from gutenpub.loop import LoopOutcome, run_loop
 from gutenpub.source import Source
+from gutenpub.text import slugify
 
 
 class InitError(Exception):
@@ -29,28 +35,35 @@ class InitResult:
     summary: list[str] = field(default_factory=list)
     dismissed: list[str] = field(default_factory=list)
 
-
     @property
     def verdict(self) -> str:
         """One line for the end of a run: is the book ready, and on whose word?"""
         faults = [f for f in self.gates.pipeline_faults if f.severity == "error"]
         if faults:
-            return (f"NOT READY: gutenpub made a faulty EPUB ({len(faults)} package fault(s), e.g. "
-                    f"{faults[0].message}); this is a gutenpub bug, not a book.yaml problem.")
+            return (
+                f"NOT READY: gutenpub made a faulty EPUB ({len(faults)} package fault(s), e.g. "
+                f"{faults[0].message}); this is a gutenpub bug, not a book.yaml problem."
+            )
         errors = self.gates.book_errors
         if errors:
             kinds = ", ".join(sorted({e.code for e in errors}))
-            return (f"NOT READY: {len(errors)} error(s) left ({kinds}); "
-                    + ("Claude could not fix them" if self.llm_used else "the heuristics could not fix them")
-                    + ". See the review notes in book.yaml.")
+            return (
+                f"NOT READY: {len(errors)} error(s) left ({kinds}); "
+                + ("Claude could not fix them" if self.llm_used else "the heuristics could not fix them")
+                + ". See the review notes in book.yaml."
+            )
         if not self.llm_used:
             return "NOT REVIEWED: heuristics only, no LLM review; check the contents before reading."
         if self.remaining:
-            return (f"REVIEW NEEDED: {len(self.remaining)} issue(s) or hint(s) left open by Claude's review; "
-                    "see book.yaml.")
+            return (
+                f"REVIEW NEEDED: {len(self.remaining)} issue(s) or hint(s) left open by Claude's review; "
+                "see book.yaml."
+            )
         if self.dismissed:
-            return (f"READY: reviewed by Claude, no issues left ({len(self.dismissed)} warning(s) dismissed "
-                    "with a reason; see book.yaml).")
+            return (
+                f"READY: reviewed by Claude, no issues left ({len(self.dismissed)} warning(s) dismissed "
+                "with a reason; see book.yaml)."
+            )
         return "READY: reviewed by Claude, no issues left."
 
 
@@ -74,8 +87,6 @@ def prepare_workspace(source_path: Path, books_dir: Path, force: bool) -> tuple[
 
 
 def analyse_title(source: Source) -> str | None:
-    from gutenpub.analyse import parse_header
-
     return parse_header(source).title
 
 
@@ -95,7 +106,92 @@ def llm_available() -> bool:
     return (config_home / "anthropic").is_dir()
 
 
-def init_book(
+@dataclass
+class _Refined:
+    """What the LLM loop (or the heuristics alone) made of the draft."""
+
+    config: BookConfig
+    gates: GateReport
+    llm_used: bool
+    remaining: list[str]
+    summary: list[str]
+    dismissed: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)  # Claude's notes
+    answers: list[str] = field(default_factory=list)  # the review's answers to hints and questions
+    warnings: list[str] = field(default_factory=list)  # for the user, on the command line
+
+
+def _from_loop(outcome: LoopOutcome) -> _Refined:
+    """What the LLM loop left: its config, open items and notes, and a warning if it failed."""
+    remaining = [*outcome.remaining, *(f"hint the review did not answer: {h}" for h in outcome.unanswered)]
+    llm_used = True
+    warnings = []
+    if outcome.stop_reason == "llm_error":
+        errors = [r for r in remaining if "llm_error" in r]
+        warnings.append(f"LLM loop failed, see the review notes: {errors[0] if errors else 'unknown error'}")
+        llm_used = outcome.usage.calls > 0  # nothing came from the LLM: the draft is heuristic only
+    return _Refined(
+        config=outcome.config,
+        gates=outcome.gates,
+        llm_used=llm_used,
+        remaining=remaining,
+        summary=outcome.summary,
+        dismissed=outcome.dismissed,
+        notes=outcome.notes,
+        answers=outcome.answers,
+        warnings=warnings,
+    )
+
+
+def _heuristics_only(source: Source, analysis: Analysis, draft: BookConfig, *, epubcheck: bool) -> _Refined:
+    gates = run_gates(draft, source, analysis=analysis, epubcheck=epubcheck)
+    return _Refined(
+        config=draft,
+        gates=gates,
+        llm_used=False,
+        remaining=[str(i) for i in gates.issues] + [f"hint: {h}" for h in gates.hints],
+        summary=["heuristic draft only"],
+        warnings=[
+            (
+                "LLM loop skipped (no credentials: run `ant auth login` or set ANTHROPIC_API_KEY; "
+                "or --no-llm): book.yaml is a heuristic-only draft"
+            )
+        ],
+    )
+
+
+def _comment(result: InitResult, refined: _Refined, analysis: Analysis) -> list[str]:
+    """The comment block at the top of book.yaml: status, how to go on, and what to review."""
+    config, book_dir = result.config, result.book_dir
+    comment = [
+        f"Status: {result.verdict}",
+        f"book.yaml for {config.meta.title!r}, drafted by `gutenpub init`"
+        + (" (heuristics + LLM loop)." if result.llm_used else " (heuristics only)."),
+        "Review it, edit it, then run: gutenpub build " + book_dir.name,
+        "Format: docs/book-yaml.md. Line numbers refer to book.txt.",
+        "",
+        *result.summary,
+    ]
+    # The analysis notes describe the heuristic draft: once Claude has reviewed the book they
+    # are out of date (the gates and the review checked the final book.yaml instead).
+    notes = [*([] if result.llm_used else analysis.notes), *result.remaining]
+    notes += [
+        f"gutenpub fault (not fixable in book.yaml): {f}"
+        for f in result.gates.pipeline_faults
+        if str(f) not in notes
+    ]
+    for title, items in (
+        ("To review:", notes),
+        ("Warnings Claude dismissed, with the reason:", result.dismissed),
+        ("Review answers to the hints and open questions:", refined.answers),
+        ("Claude's notes:", refined.notes),
+    ):
+        if items:
+            comment += ["", title, *(f"- {item}" for item in items)]
+    return comment
+
+
+def init_book(  # noqa: PLR0913 -- keyword-only options, one per command-line flag
     source_path: Path,
     books_dir: Path,
     *,
@@ -103,71 +199,48 @@ def init_book(
     use_llm: bool | None = None,
     epubcheck: bool = True,
     max_iterations: int = 5,
-    client=None,
+    client: Client | None = None,
     model: str | None = None,
     cover: bool = True,
-    http=None,
+    http: Http | None = None,
 ) -> InitResult:
+    """Create books/<slug>/, draft book.yaml (refined by the LLM loop when allowed) and choose a cover."""
     book_dir, source = prepare_workspace(source_path, books_dir, force)
     analysis = analyse(source)
-    config = draft_config(analysis)
-    warnings: list[str] = []
-    use_llm = (llm_available() or client is not None) if use_llm is None else use_llm
-
+    draft = draft_config(analysis)
+    if use_llm is None:
+        use_llm = llm_available() or client is not None
     if use_llm:
-        from gutenpub.loop import run_loop
-
-        if client is None:
-            from gutenpub.llm import AnthropicClient
-
-            client = AnthropicClient(model=model)
-
-        outcome = run_loop(book_dir, source, analysis, config, client=client, epubcheck=epubcheck,
-                           max_iterations=max_iterations)
-        config, gates, remaining, summary = outcome.config, outcome.gates, outcome.remaining, outcome.summary
-        dismissed, claude_notes, answers = outcome.dismissed, outcome.notes, outcome.answers
-        remaining = [*remaining, *(f"hint the review did not answer: {h}" for h in outcome.unanswered)]
-        if outcome.stop_reason == "llm_error":
-            errors = [r for r in remaining if "llm_error" in r]
-            warnings.append(f"LLM loop failed, see the review notes: {errors[0] if errors else 'unknown error'}")
-            if outcome.usage.calls == 0:
-                use_llm = False  # nothing came from the LLM: say the draft is heuristic only
+        client = client or AnthropicClient(model=model)  # also picks the cover below
+        outcome = run_loop(
+            book_dir,
+            source,
+            analysis,
+            draft,
+            client=client,
+            epubcheck=epubcheck,
+            max_iterations=max_iterations,
+        )
+        refined = _from_loop(outcome)
     else:
-        warnings.append("LLM loop skipped (no credentials: run `ant auth login` or set ANTHROPIC_API_KEY; "
-                        "or --no-llm): book.yaml is a heuristic-only draft")
-        gates = run_gates(config, source, analysis=analysis, epubcheck=epubcheck)
-        dismissed, claude_notes, answers = [], [], []
-        remaining = [str(i) for i in gates.issues] + [f"hint: {h}" for h in gates.hints]
-        summary = ["heuristic draft only"]
+        refined = _heuristics_only(source, analysis, draft, epubcheck=epubcheck)
 
+    config, summary = refined.config, refined.summary
     if cover:
-        from gutenpub.coversearch import find_cover
-
-        chosen, log = find_cover(config, book_dir, client=client if use_llm else None, http=http)
+        chosen, log = find_cover(config, book_dir, client=client if refined.llm_used else None, http=http)
         config = config.model_copy(update={"cover": chosen})
         summary = [*summary, *(f"cover: {line}" for line in log)]
 
-    result = InitResult(book_dir, config, analysis, gates, use_llm, warnings, remaining, summary, dismissed)
-    comment = [
-        f"Status: {result.verdict}",
-        f"book.yaml for {config.meta.title!r}, drafted by `gutenpub init`"
-        + (" (heuristics + LLM loop)." if use_llm else " (heuristics only)."),
-        "Review it, edit it, then run: gutenpub build " + book_dir.name,
-        "Format: docs/book-yaml.md. Line numbers refer to book.txt.",
-        "",
-        *summary,
-    ]
-    # The analysis notes describe the heuristic draft: once Claude has reviewed the book they
-    # are out of date (the gates and the review checked the final book.yaml instead).
-    notes = [*([] if use_llm else analysis.notes), *remaining]
-    notes += [f"gutenpub fault (not fixable in book.yaml): {f}" for f in gates.pipeline_faults if str(f) not in notes]
-    if notes:
-        comment += ["", "To review:"] + [f"- {n}" for n in notes]
-    if dismissed:
-        comment += ["", "Warnings Claude dismissed, with the reason:"] + [f"- {d}" for d in dismissed]
-    if answers:
-        comment += ["", "Review answers to the hints and open questions:"] + [f"- {a}" for a in answers]
-    if claude_notes:
-        comment += ["", "Claude's notes:"] + [f"- {n}" for n in claude_notes]
-    write_book_yaml(book_dir, config, comment)
+    result = InitResult(
+        book_dir=book_dir,
+        config=config,
+        analysis=analysis,
+        gates=refined.gates,
+        llm_used=refined.llm_used,
+        warnings=refined.warnings,
+        remaining=refined.remaining,
+        summary=summary,
+        dismissed=refined.dismissed,
+    )
+    write_book_yaml(book_dir, config, _comment(result, refined, analysis))
     return result

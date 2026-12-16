@@ -8,20 +8,24 @@ reading order (guide: NAV-011). Only `dcterms:modified` carries the build date.
 
 from __future__ import annotations
 
+import os
 import uuid
 import zipfile
+from collections.abc import Callable
 from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 
 from gutenpub.config import Meta
-from gutenpub.html import NavEntry, Rendered, attr, inline, strings_for, xhtml_document
+from gutenpub.html import attr, inline
+from gutenpub.pages import NavEntry, Rendered, xhtml_document
+from gutenpub.strings import strings_for
 
 ZIP_DATE = (1980, 1, 1, 0, 0, 0)
 CONTAINER_XML = (
     '<?xml version="1.0" encoding="utf-8"?>\n'
     '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">\n'
-    '  <rootfiles>\n'
+    "  <rootfiles>\n"
     '    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>\n'
     "  </rootfiles>\n"
     "</container>\n"
@@ -49,8 +53,8 @@ def page_href(page_id: str) -> str:
 # --------------------------------------------------------------------------- nav and opf
 
 
-def _nav_list(entries: list[NavEntry], href) -> str:
-    items = []
+def _nav_list(entries: list[NavEntry], href: Callable[[str], str]) -> str:
+    items: list[str] = []
     for entry in entries:
         sub = _nav_list(entry.children, href) if entry.children else ""
         items.append(f'<li><a href="{attr(href(entry.page))}">{inline(entry.label)}</a>{sub}</li>')
@@ -72,18 +76,20 @@ def nav_document(rendered: Rendered, language: str) -> str:
         f'xml:lang="{lang}" lang="{lang}">\n'
         f'<head>\n<meta charset="utf-8"/>\n<title>{inline(s["contents"])}</title>\n'
         '<link rel="stylesheet" type="text/css" href="css/book.css"/>\n</head>\n<body>\n'
-        f'<nav epub:type="toc" id="toc"><h1>{inline(s["contents"])}</h1>{_nav_list(rendered.toc, page_href)}</nav>\n'
+        f'<nav epub:type="toc" id="toc"><h1>{inline(s["contents"])}</h1>'
+        f"{_nav_list(rendered.toc, page_href)}</nav>\n"
         f'<nav epub:type="landmarks" id="landmarks" hidden="hidden"><h2>{inline(s["landmarks"])}</h2>'
-        f'<ol>{"".join(landmarks)}</ol></nav>\n'
+        f"<ol>{''.join(landmarks)}</ol></nav>\n"
         "</body>\n</html>\n"
     )
 
 
 A11Y_SUMMARY = {
     "en": "Reflowable text with a structured table of contents, headings in reading order and a described "
-          "cover image. No hazards. The text is the public-domain Project Gutenberg edition.",
+    "cover image. No hazards. The text is the public-domain Project Gutenberg edition.",
     "fr": "Texte recomposable avec une table des matières structurée, des titres dans l’ordre de lecture et "
-          "une image de couverture décrite. Aucun risque. Le texte est l’édition du domaine public du Project Gutenberg.",
+    "une image de couverture décrite. Aucun risque. Le texte est l’édition du domaine public "
+    "du Project Gutenberg.",
 }
 
 
@@ -91,10 +97,15 @@ def accessibility_metadata(language: str) -> str:
     """schema.org accessibility properties (EPUB Accessibility 1.1 discovery metadata)."""
     summary = A11Y_SUMMARY["fr" if language.lower().startswith("fr") else "en"]
     entries = [
-        ("accessMode", "textual"), ("accessMode", "visual"), ("accessModeSufficient", "textual"),
-        ("accessibilityFeature", "structuralNavigation"), ("accessibilityFeature", "tableOfContents"),
-        ("accessibilityFeature", "readingOrder"), ("accessibilityFeature", "alternativeText"),
-        ("accessibilityHazard", "none"), ("accessibilitySummary", summary),
+        ("accessMode", "textual"),
+        ("accessMode", "visual"),
+        ("accessModeSufficient", "textual"),
+        ("accessibilityFeature", "structuralNavigation"),
+        ("accessibilityFeature", "tableOfContents"),
+        ("accessibilityFeature", "readingOrder"),
+        ("accessibilityFeature", "alternativeText"),
+        ("accessibilityHazard", "none"),
+        ("accessibilitySummary", summary),
     ]
     return "".join(f'    <meta property="schema:{name}">{inline(value)}</meta>\n' for name, value in entries)
 
@@ -113,8 +124,10 @@ def file_as(name: str) -> str | None:
 
 def person_metadata(element: str, ident: str, name: str, role: str) -> str:
     """dc:creator / dc:contributor refined with a MARC relator role and a sort name."""
-    lines = [f'    <dc:{element} id="{ident}">{inline(name)}</dc:{element}>\n',
-             f'    <meta refines="#{ident}" property="role" scheme="marc:relators">{role}</meta>\n']
+    lines = [
+        f'    <dc:{element} id="{ident}">{inline(name)}</dc:{element}>\n',
+        f'    <meta refines="#{ident}" property="role" scheme="marc:relators">{role}</meta>\n',
+    ]
     sort = file_as(name)
     if sort:
         lines.append(f'    <meta refines="#{ident}" property="file-as">{inline(sort)}</meta>\n')
@@ -132,16 +145,21 @@ def package_document(meta: Meta, rendered: Rendered, modified: datetime) -> str:
     spine = []
     for page in rendered.pages:
         props = f' properties="{" ".join(page.properties)}"' if page.properties else ""
-        items.append(f'<item id="p-{page.id}" href="{page_href(page.id)}" media-type="application/xhtml+xml"{props}/>')
+        items.append(
+            f'<item id="p-{page.id}" href="{page_href(page.id)}" media-type="application/xhtml+xml"{props}/>'
+        )
         spine.append(f'<itemref idref="p-{page.id}"/>')
     source = (
-        f"\n    <dc:source>https://www.gutenberg.org/ebooks/{meta.gutenberg_id}</dc:source>" if meta.gutenberg_id else ""
+        f"\n    <dc:source>https://www.gutenberg.org/ebooks/{meta.gutenberg_id}</dc:source>"
+        if meta.gutenberg_id
+        else ""
     )
     subtitle = f"\n    <dc:description>{inline(meta.subtitle)}</dc:description>" if meta.subtitle else ""
     stamp = modified.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     return (
         '<?xml version="1.0" encoding="utf-8"?>\n'
-        f'<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid" xml:lang="{lang}">\n'
+        '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid" '
+        f'xml:lang="{lang}">\n'
         '  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">\n'
         f'    <dc:identifier id="bookid">{book_identifier(meta)}</dc:identifier>\n'
         f'    <dc:title id="title">{inline(meta.title)}</dc:title>\n'
@@ -151,8 +169,8 @@ def package_document(meta: Meta, rendered: Rendered, modified: datetime) -> str:
         + f"    <dc:language>{lang}</dc:language>{source}{subtitle}\n"
         "    <dc:rights>Public domain in the United States (text from Project Gutenberg).</dc:rights>\n"
         f'    <meta property="dcterms:modified">{stamp}</meta>\n'
-        + accessibility_metadata(meta.language) +
-        '    <meta name="cover" content="cover-image"/>\n'
+        + accessibility_metadata(meta.language)
+        + '    <meta name="cover" content="cover-image"/>\n'
         "  </metadata>\n"
         "  <manifest>\n    " + "\n    ".join(items) + "\n  </manifest>\n"
         "  <spine>\n    " + "\n    ".join(spine) + "\n  </spine>\n"
@@ -163,7 +181,9 @@ def package_document(meta: Meta, rendered: Rendered, modified: datetime) -> str:
 # --------------------------------------------------------------------------- writers
 
 
-def epub_files(meta: Meta, rendered: Rendered, cover_jpeg: bytes, modified: datetime) -> list[tuple[str, bytes]]:
+def epub_files(
+    meta: Meta, rendered: Rendered, cover_jpeg: bytes, modified: datetime
+) -> list[tuple[str, bytes]]:
     """(path, bytes) of every file in the package, in archive order."""
     files: list[tuple[str, bytes]] = [
         ("mimetype", b"application/epub+zip"),
@@ -174,8 +194,10 @@ def epub_files(meta: Meta, rendered: Rendered, cover_jpeg: bytes, modified: date
         ("OEBPS/css/cover.css", asset("cover.css").encode()),
         ("OEBPS/images/cover.jpg", cover_jpeg),
     ]
-    for page in rendered.pages:
-        files.append((f"OEBPS/{page_href(page.id)}", xhtml_document(page, meta.language, "../css/").encode()))
+    files += [
+        (f"OEBPS/{page_href(page.id)}", xhtml_document(page, meta.language, "../css/").encode())
+        for page in rendered.pages
+    ]
     return files
 
 
@@ -190,8 +212,8 @@ def write_epub(path: Path, files: list[tuple[str, bytes]]) -> None:
 
 
 def build_time() -> datetime:
-    """Build date: now, or SOURCE_DATE_EPOCH for reproducible builds."""
-    import os
-
-    epoch = os.environ.get("SOURCE_DATE_EPOCH")
-    return datetime.fromtimestamp(int(epoch), UTC) if epoch else datetime.now(UTC).replace(microsecond=0)
+    """Build date: now, or SOURCE_DATE_EPOCH (whole seconds) for reproducible builds."""
+    epoch = os.environ.get("SOURCE_DATE_EPOCH", "").strip()
+    if epoch.isdigit():
+        return datetime.fromtimestamp(int(epoch), UTC)
+    return datetime.now(UTC).replace(microsecond=0)

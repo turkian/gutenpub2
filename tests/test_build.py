@@ -10,10 +10,10 @@ import zipfile
 from datetime import UTC, datetime
 
 import pytest
-from conftest import MINI, find_line, make_config
 from PIL import Image
 from typer.testing import CliRunner
 
+from conftest import MINI, find_line, make_config
 from gutenpub import cover as cover_module
 from gutenpub.build import build_book
 from gutenpub.cli import app
@@ -35,13 +35,23 @@ def make_book(tmp_path, cover=None, slug="gods-mini"):
         "structure": {
             "front": [{"line": find_line(source, "FOREWORD"), "kind": "foreword", "title": "Foreword"}],
             "chapters": [
-                {"line": source.lines.index("CHAPTER I") + 1, "heading_lines": 2, "label": "Chapter I",
-                 "title": "The Plant Men"},
-                {"line": source.lines.index("CHAPTER II") + 1, "heading_lines": 2, "label": "Chapter II",
-                 "title": "A Forest Battle"},
+                {
+                    "line": source.lines.index("CHAPTER I") + 1,
+                    "heading_lines": 2,
+                    "label": "Chapter I",
+                    "title": "The Plant Men",
+                },
+                {
+                    "line": source.lines.index("CHAPTER II") + 1,
+                    "heading_lines": 2,
+                    "label": "Chapter II",
+                    "title": "A Forest Battle",
+                },
             ],
         },
-        "drop": [{"lines": [23, find_line(source, "FOREWORD") - 1], "reason": "title page and table of contents"}],
+        "drop": [
+            {"lines": [23, find_line(source, "FOREWORD") - 1], "reason": "title page and table of contents"}
+        ],
     }
     if cover:
         data["cover"] = cover
@@ -63,8 +73,17 @@ def jpeg_size(data: bytes) -> tuple[int, int]:
 def test_clean_build_with_epubcheck(tmp_path):
     """Also covers 5.2: EPUBCheck accepts the SVG cover page and the text-only cover."""
     make_book(tmp_path)
-    result = CliRunner().invoke(app, ["build", "gods-mini", "--books-dir", str(tmp_path / "books"),
-                                      "--build-dir", str(tmp_path / "build")])
+    result = CliRunner().invoke(
+        app,
+        [
+            "build",
+            "gods-mini",
+            "--books-dir",
+            str(tmp_path / "books"),
+            "--build-dir",
+            str(tmp_path / "build"),
+        ],
+    )
     assert result.exit_code == 0, result.output
     assert "visible-text check: 0 warning(s)" in result.output
     assert "epubcheck: 0 error(s), 0 fatal, 0 warning(s)" in result.output
@@ -77,8 +96,17 @@ def test_epubcheck_error_fails_the_build(tmp_path, monkeypatch):
     make_book(tmp_path)
     failing = CheckResult(errors=1, fatals=0, warnings=0, messages=["ERROR RSC-005: injected"])
     monkeypatch.setattr("gutenpub.build.run_epubcheck", lambda path: failing)
-    result = CliRunner().invoke(app, ["build", "gods-mini", "--books-dir", str(tmp_path / "books"),
-                                      "--build-dir", str(tmp_path / "build")])
+    result = CliRunner().invoke(
+        app,
+        [
+            "build",
+            "gods-mini",
+            "--books-dir",
+            str(tmp_path / "books"),
+            "--build-dir",
+            str(tmp_path / "build"),
+        ],
+    )
     assert result.exit_code == 1
     assert "ERROR RSC-005: injected" in result.output
 
@@ -93,7 +121,7 @@ def test_report_shows_gutenberg_text_as_moved(tmp_path):
     assert lines[moved + 2].endswith("-> Project Gutenberg License, at the end")
     removals = next(line for line in lines if line.startswith("removals:"))
     assert removals.startswith(f"removals: {len(report.removals) - 2} passage(s)")
-    assert not any("Project Gutenberg header" in line for line in lines[lines.index(removals):])
+    assert not any("Project Gutenberg header" in line for line in lines[lines.index(removals) :])
 
 
 def test_build_without_network(tmp_path, monkeypatch):
@@ -120,7 +148,9 @@ def test_rebuild_epub_identical(tmp_path):
     first = build_book(book, tmp_path / "a", check=False, modified=when)
     second = build_book(book, tmp_path / "b", check=False, modified=when)
     assert first.epub.read_bytes() == second.epub.read_bytes()
-    assert sorted(p.name for p in (tmp_path / "a" / "gods-mini").iterdir()) == ["gods-mini.epub"]  # no preview
+    assert sorted(p.name for p in (tmp_path / "a" / "gods-mini").iterdir()) == [
+        "gods-mini.epub"
+    ]  # no preview
     # Without a fixed date, only the package document (its build date) differs.
     second = build_book(book, tmp_path / "b", check=False)
     with zipfile.ZipFile(first.epub) as a, zipfile.ZipFile(second.epub) as b:
@@ -174,7 +204,9 @@ def test_large_image_fills_area():
 
 
 def test_font_fallback_warns(monkeypatch):
-    monkeypatch.setattr(cover_module, "FONT_CANDIDATES", {"serif": ["/nope.ttf"], "serif-bold": ["/nope.ttf"]})
+    monkeypatch.setattr(
+        cover_module, "FONT_CANDIDATES", {"serif": ["/nope.ttf"], "serif-bold": ["/nope.ttf"]}
+    )
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         assert jpeg_size(text_cover("Title", None, "Author")) == (1600, 2560)
@@ -195,8 +227,13 @@ def test_text_only_cover_noted(tmp_path):
 
 
 def test_image_cover_used(tmp_path, engraving):
-    cover = {"mode": "image", "file": "cache/cover/candidate-1.png", "artist": "Édouard Riou",
-             "licence": "Public domain", "source_url": "https://commons.wikimedia.org/wiki/File:Riou.png"}
+    cover = {
+        "mode": "image",
+        "file": "cache/cover/candidate-1.png",
+        "artist": "Édouard Riou",
+        "licence": "Public domain",
+        "source_url": "https://commons.wikimedia.org/wiki/File:Riou.png",
+    }
     book = make_book(tmp_path, cover=cover)
     (book / "cache" / "cover").mkdir(parents=True)
     (book / "cache" / "cover" / "candidate-1.png").write_bytes(engraving.read_bytes())
@@ -207,13 +244,29 @@ def test_image_cover_used(tmp_path, engraving):
 
 
 def test_missing_credit_stops_build(tmp_path):
-    book = make_book(tmp_path, cover={"mode": "image", "file": "cache/cover/x.jpg", "artist": "Riou",
-                                      "source_url": "https://example.org"})
+    book = make_book(
+        tmp_path,
+        cover={
+            "mode": "image",
+            "file": "cache/cover/x.jpg",
+            "artist": "Riou",
+            "source_url": "https://example.org",
+        },
+    )
     with pytest.raises(ConfigError) as exc:
         build_book(book, tmp_path / "build", check=False)
     assert [i.path for i in exc.value.issues] == ["cover.licence"]
-    result = CliRunner().invoke(app, ["build", "gods-mini", "--books-dir", str(tmp_path / "books"),
-                                      "--build-dir", str(tmp_path / "build")])
+    result = CliRunner().invoke(
+        app,
+        [
+            "build",
+            "gods-mini",
+            "--books-dir",
+            str(tmp_path / "books"),
+            "--build-dir",
+            str(tmp_path / "build"),
+        ],
+    )
     assert result.exit_code == 2 and "cover.licence" in result.output
 
 

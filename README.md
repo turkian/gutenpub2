@@ -20,7 +20,8 @@ credentials, everything still works from heuristics alone.
 
 ## Install
 
-You need [uv](https://docs.astral.sh/uv/), Java (for EPUBCheck) and an EPUBCheck jar.
+You need [uv](https://docs.astral.sh/uv/) and EPUBCheck: Java with an EPUBCheck jar, or an
+`epubcheck` command on PATH (Homebrew, Debian and pip all install one).
 
 ```sh
 uv sync
@@ -118,6 +119,23 @@ build/<slug>/<slug>.epub       the book
 
 ```sh
 make test        # or: uv run pytest -q
+make verify      # every check below, in order; run it before a commit
+make fix         # apply ruff's formatting and safe lint fixes
 ```
+
+`make verify` runs:
+
+| Target | Check |
+|---|---|
+| `make format-check` | `ruff format --check`: the code is formatted |
+| `make lint` | `ruff check`, with the rule set in `pyproject.toml` |
+| `make typecheck` | `mypy --strict` on `src/`, with the pydantic plugin |
+| `make slop` | [aislop](https://scanaislop.com) quality gate: function and file size, nesting, parameters, leftover AI patterns; fails below a score of 90 (`.aislop/config.yml`) |
+| `make coverage` | the tests, failing under 90 % branch coverage |
+
+aislop is a Node.js tool: it needs Node.js 20 or later. The `aislop` package in the dev
+dependencies pins its version and runs it through `npx`. `make slop` turns its telemetry and
+history off, and its dependency audit is disabled, so the check runs offline. A finding that
+is intended is silenced on its line with `# aislop-ignore-next-line <rule> -- <reason>`.
 
 Tests never touch the network or the API: HTTP answers are recorded and Claude is scripted.

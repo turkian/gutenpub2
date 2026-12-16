@@ -2,22 +2,22 @@
 
 from __future__ import annotations
 
-import zipfile
-
 import io
 import json
 import shutil
+import zipfile
 
 import httpx
 import pytest
 import yaml
-from conftest import FIXTURES, MINI, make_config
 from PIL import Image
 
+from conftest import FIXTURES, MINI, make_config
 from gutenpub.build import build_book
 from gutenpub.config import parse_config
 from gutenpub.cover import BAND, image_cover
-from gutenpub.coversearch import Http, find_cover, relevance
+from gutenpub.coversearch import find_cover
+from gutenpub.coversources import Http, relevance
 from gutenpub.init import init_book
 from gutenpub.llm import ScriptedClient
 
@@ -43,7 +43,9 @@ class FakeWeb:
         if url.host == "commons.wikimedia.org":
             if self.busy_first:
                 self.busy_first = False
-                return httpx.Response(200, json={"error": {"code": "cirrussearch-too-busy-error", "info": "busy"}})
+                return httpx.Response(
+                    200, json={"error": {"code": "cirrussearch-too-busy-error", "info": "busy"}}
+                )
             if "Mars" in url.params.get("gsrsearch", ""):
                 return httpx.Response(200, json=self.commons)
             return httpx.Response(200, json={"batchcomplete": ""})
@@ -53,11 +55,17 @@ class FakeWeb:
             if url.path.endswith("/search"):
                 return httpx.Response(200, json={"total": 2, "objectIDs": [1, 2]})
             object_id = int(url.path.rsplit("/", 1)[1])
-            return httpx.Response(200, json={
-                "objectID": object_id, "title": f"Planet {object_id}", "artistDisplayName": "Anon",
-                "isPublicDomain": object_id == 1, "primaryImage": f"https://images.metmuseum.org/{object_id}.jpg",
-                "objectURL": f"https://www.metmuseum.org/art/collection/search/{object_id}",
-            })
+            return httpx.Response(
+                200,
+                json={
+                    "objectID": object_id,
+                    "title": f"Planet {object_id}",
+                    "artistDisplayName": "Anon",
+                    "isPublicDomain": object_id == 1,
+                    "primaryImage": f"https://images.metmuseum.org/{object_id}.jpg",
+                    "objectURL": f"https://www.metmuseum.org/art/collection/search/{object_id}",
+                },
+            )
         if url.host in ("upload.wikimedia.org", "images.metmuseum.org"):
             return httpx.Response(200, content=jpeg(), headers={"content-type": "image/jpeg"})
         return httpx.Response(404)
@@ -70,10 +78,17 @@ def http_for(web: FakeWeb, sleeps: list | None = None) -> Http:
 
 @pytest.fixture
 def gods_config(gods):
-    return make_config(gods).model_copy(update={"meta": parse_config({
-        "source": {"sha256": gods.sha256}, "meta": {"title": "The Gods of Mars", "author": "Edgar Rice Burroughs",
-                                                    "language": "en"},
-        "body": {"start": 23, "end": 122}}).meta})
+    return make_config(gods).model_copy(
+        update={
+            "meta": parse_config(
+                {
+                    "source": {"sha256": gods.sha256},
+                    "meta": {"title": "The Gods of Mars", "author": "Edgar Rice Burroughs", "language": "en"},
+                    "body": {"start": 23, "end": 122},
+                }
+            ).meta
+        }
+    )
 
 
 # --------------------------------------------------------------------------- search
@@ -83,12 +98,16 @@ def test_candidates_found_with_credits(tmp_path, gods_config):
     web = FakeWeb()
     cover, log = find_cover(gods_config, tmp_path, http=http_for(web))
     folder = tmp_path / "cache" / "cover"
-    credits = yaml.safe_load((folder / "credits.yaml").read_text())
-    assert 3 <= len(credits) <= 5 and len(list(folder.glob("*.jpg"))) == len(credits)
-    assert [c["source"] for c in credits[:2]] == ["Wikimedia Commons"] * 2  # the book's own art ranks first
-    for credit in credits:
+    credit_list = yaml.safe_load((folder / "credits.yaml").read_text())
+    assert 3 <= len(credit_list) <= 5 and len(list(folder.glob("*.jpg"))) == len(credit_list)
+    assert [c["source"] for c in credit_list[:2]] == [
+        "Wikimedia Commons"
+    ] * 2  # the book's own art ranks first
+    for credit in credit_list:
         assert credit["artist"] and credit["licence"] and credit["source_url"] and credit["file"]
-    assert any(c["source"] == "The Metropolitan Museum of Art" for c in credits)  # Commons had fewer than 3
+    assert any(
+        c["source"] == "The Metropolitan Museum of Art" for c in credit_list
+    )  # Commons had fewer than 3
     assert cover.mode == "image" and cover.file == "cache/cover/01.jpg" and cover.layout == "band"
     assert any("cover candidate(s)" in line for line in log)
 
@@ -96,10 +115,12 @@ def test_candidates_found_with_credits(tmp_path, gods_config):
 def test_unknown_licence_rejected(tmp_path, gods_config):
     web = FakeWeb()
     find_cover(gods_config, tmp_path, http=http_for(web))
-    credits = (tmp_path / "cache" / "cover" / "credits.yaml").read_text()
-    assert "poster" not in credits
+    credit_list = (tmp_path / "cache" / "cover" / "credits.yaml").read_text()
+    assert "poster" not in credit_list
     assert not any("poster" in str(url) for url in web.requests)  # never even downloaded
-    assert "Bohov" not in credits and "Thuvia" not in credits  # too small; another book and not a bitmap
+    assert (
+        "Bohov" not in credit_list and "Thuvia" not in credit_list
+    )  # too small; another book and not a bitmap
     met_two = [u for u in web.requests if u.host == "images.metmuseum.org" and u.path == "/2.jpg"]
     assert not met_two  # not public domain at the Met
 
@@ -119,37 +140,54 @@ def test_no_candidates_gives_text_cover(tmp_path, gods_config):
 def test_relevance():
     assert relevance("Gods of Mars-1918.jpg", "The Gods of Mars", "Edgar Rice Burroughs") == 1.0
     assert relevance("Thuvia, Maid of Mars - Burroughs", "The Gods of Mars", "Edgar Rice Burroughs") == 0.75
-    assert relevance("Voyage au centre de la Terre 1867 (140964573).jpg", "Voyage au centre de la Terre",
-                     "Jules Verne") == 1.0
+    assert (
+        relevance(
+            "Voyage au centre de la Terre 1867 (140964573).jpg", "Voyage au centre de la Terre", "Jules Verne"
+        )
+        == 1.0
+    )
 
 
 # --------------------------------------------------------------------------- LLM choice
 
 
 def test_llm_choice_with_crop_and_title(tmp_path, gods_config):
-    client = ScriptedClient({
-        "cover_queries": [{"commons": ["Gods of Mars Schoonover"], "museum": ["Mars planet"]}],
-        "cover_pick": [{"choice": 2, "crop": [0.1, 0.2, 0.9, 0.7], "title_in_image": True, "reason": "cover art"}],
-    })
+    client = ScriptedClient(
+        {
+            "cover_queries": [{"commons": ["Gods of Mars Schoonover"], "museum": ["Mars planet"]}],
+            "cover_pick": [
+                {"choice": 2, "crop": [0.1, 0.2, 0.9, 0.7], "title_in_image": True, "reason": "cover art"}
+            ],
+        }
+    )
     cover, log = find_cover(gods_config, tmp_path, client=client, http=http_for(FakeWeb()))
-    assert cover.file == "cache/cover/02.jpg" and cover.crop == [0.1, 0.2, 0.9, 0.7] and cover.layout == "full"
+    assert (
+        cover.file == "cache/cover/02.jpg" and cover.crop == [0.1, 0.2, 0.9, 0.7] and cover.layout == "full"
+    )
     assert client.images == [0, 3]  # the pick saw a thumbnail of every candidate
     assert "Gods of Mars Schoonover" in client.prompts[0][1] or "Edgar Rice Burroughs" in client.prompts[0][1]
     assert "cover choice: cover art" in log
 
 
 def test_llm_choice_invalid_crop_ignored(tmp_path, gods_config):
-    client = ScriptedClient({"cover_queries": [{"commons": [], "museum": []}],
-                             "cover_pick": [{"choice": 1, "crop": [0.9, 0, 0.1, 1], "title_in_image": False,
-                                             "reason": "x"}]})
+    client = ScriptedClient(
+        {
+            "cover_queries": [{"commons": [], "museum": []}],
+            "cover_pick": [{"choice": 1, "crop": [0.9, 0, 0.1, 1], "title_in_image": False, "reason": "x"}],
+        }
+    )
     cover, log = find_cover(gods_config, tmp_path, client=client, http=http_for(FakeWeb()))
     assert cover.file == "cache/cover/01.jpg" and cover.crop is None
     assert any("crop box was invalid" in line for line in log)
 
 
 def test_llm_choice_none_suitable(tmp_path, gods_config):
-    client = ScriptedClient({"cover_queries": [{"commons": [], "museum": []}],
-                             "cover_pick": [{"choice": 0, "crop": [], "title_in_image": False, "reason": "all text"}]})
+    client = ScriptedClient(
+        {
+            "cover_queries": [{"commons": [], "museum": []}],
+            "cover_pick": [{"choice": 0, "crop": [], "title_in_image": False, "reason": "all text"}],
+        }
+    )
     cover, _ = find_cover(gods_config, tmp_path, client=client, http=http_for(FakeWeb()))
     assert cover.mode == "text"
 
@@ -164,8 +202,9 @@ def built_cover(build_root, slug: str) -> bytes:
 
 def test_credit_in_config_and_switch_candidate(tmp_path):
     shutil.copyfile(MINI / "gods-mini.txt", tmp_path / "gods.txt")
-    result = init_book(tmp_path / "gods.txt", tmp_path / "books", use_llm=False, epubcheck=False,
-                       http=http_for(FakeWeb()))
+    result = init_book(
+        tmp_path / "gods.txt", tmp_path / "books", use_llm=False, epubcheck=False, http=http_for(FakeWeb())
+    )
     book_dir = result.book_dir
     data = yaml.safe_load((book_dir / "book.yaml").read_text())
     cover = data["cover"]
@@ -176,11 +215,17 @@ def test_credit_in_config_and_switch_candidate(tmp_path):
     epub_cover = built_cover(tmp_path / "build", book_dir.name)
 
     # Switch to another cached candidate: replace the picture so the change is visible.
-    credits = yaml.safe_load((book_dir / "cache" / "cover" / "credits.yaml").read_text())
-    other = credits[1]
+    credit_list = yaml.safe_load((book_dir / "cache" / "cover" / "credits.yaml").read_text())
+    other = credit_list[1]
     (book_dir / other["file"]).write_bytes(jpeg(colour="darkred"))
-    data["cover"] = {"mode": "image", "file": other["file"], "artwork_title": other["title"],
-                     "artist": other["artist"], "licence": other["licence"], "source_url": other["source_url"]}
+    data["cover"] = {
+        "mode": "image",
+        "file": other["file"],
+        "artwork_title": other["title"],
+        "artist": other["artist"],
+        "licence": other["licence"],
+        "source_url": other["source_url"],
+    }
     (book_dir / "book.yaml").write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
     build_book(book_dir, tmp_path / "build", check=False)
     assert built_cover(tmp_path / "build", book_dir.name) != epub_cover
@@ -223,9 +268,11 @@ def test_artwork_with_title_has_no_band(tmp_path):
 
 
 def test_user_agent_and_commons_needs_contact(tmp_path, gods_config, monkeypatch):
-    from gutenpub.coversearch import user_agent
+    from gutenpub.coversources import user_agent
 
-    assert user_agent("https://example.org/me").startswith("gutenpub/0.1.0 (https://example.org/me; ebook cover search) python-httpx/")
+    assert user_agent("https://example.org/me").startswith(
+        "gutenpub/0.1.0 (https://example.org/me; ebook cover search) python-httpx/"
+    )
     assert "(ebook cover search)" in user_agent("")
     monkeypatch.delenv("GUTENPUB_CONTACT")
     web = FakeWeb()
@@ -244,14 +291,14 @@ def test_without_llm_museum_results_are_not_used(tmp_path, gods_config):
 def test_cover_command_updates_only_the_cover(tmp_path, monkeypatch):
     from typer.testing import CliRunner
 
-    from gutenpub import coversearch
+    from gutenpub import coversources
     from gutenpub.cli import app
 
     shutil.copyfile(MINI / "gods-mini.txt", tmp_path / "gods.txt")
     result = init_book(tmp_path / "gods.txt", tmp_path / "books", use_llm=False, epubcheck=False, cover=False)
     path = result.book_dir / "book.yaml"
     before = path.read_text()
-    monkeypatch.setattr(coversearch, "DEFAULT_TRANSPORT", httpx.MockTransport(FakeWeb()))
+    monkeypatch.setattr(coversources, "DEFAULT_TRANSPORT", httpx.MockTransport(FakeWeb()))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "no-config"))
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.chdir(tmp_path)
@@ -273,9 +320,14 @@ def test_crop_snapped_to_the_plate(tmp_path):
 
 def test_llm_crop_is_snapped(tmp_path, gods_config):
     web = FakeWeb()
-    client = ScriptedClient({"cover_queries": [{"commons": [], "museum": []}],
-                             "cover_pick": [{"choice": 1, "crop": [0.12, 0.1, 0.6, 0.6], "title_in_image": False,
-                                             "reason": "plate"}]})
+    client = ScriptedClient(
+        {
+            "cover_queries": [{"commons": [], "museum": []}],
+            "cover_pick": [
+                {"choice": 1, "crop": [0.12, 0.1, 0.6, 0.6], "title_in_image": False, "reason": "plate"}
+            ],
+        }
+    )
     original = Http.bytes
 
     def scan_bytes(self, url):

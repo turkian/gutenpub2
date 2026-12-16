@@ -16,12 +16,11 @@ from gutenpub.config import (
     dump_config,
     iter_nodes,
     json_schema,
-    load_book_config,
     parse_config,
     parse_config_text,
-    validate_against_source,
 )
 from gutenpub.source import Source
+from gutenpub.validation import load_book_config, validate_against_source
 
 MINI = Path(__file__).parent / "fixtures" / "mini"
 
@@ -193,10 +192,10 @@ def test_source_edited_after_init(tmp_path, base, verne):
     (tmp_path / "book.txt").write_bytes(raw)
     base["source"]["file"] = "book.txt"
     (tmp_path / "book.yaml").write_text(yaml.safe_dump(base), encoding="utf-8")
-    config, source = load_book_config(tmp_path)
+    _config, source = load_book_config(tmp_path)
     assert source.sha256 == verne.sha256
 
-    (tmp_path / "book.txt").write_bytes(raw.replace("Lidenbrock".encode(), b"Lidenbrok", 1))
+    (tmp_path / "book.txt").write_bytes(raw.replace(b"Lidenbrock", b"Lidenbrok", 1))
     with pytest.raises(SourceMismatchError, match="run `gutenpub init --force` again"):
         load_book_config(tmp_path)
 
@@ -278,3 +277,37 @@ def test_documented_example_is_valid():
     assert config.meta.title == "The Gods of Mars"
     assert [c.title for c in config.structure.works[0].chapters] == ["The Plant Men", "A Forest Battle"]
     assert config.structure.front[0].kind == "foreword"
+
+
+# --------------------------------------------------------------------------- paths stay in the book folder
+
+
+@pytest.mark.parametrize(
+    "path", ["../other.txt", "texts/../../x.txt", "/etc/passwd", "C:\\x.txt", "\\x.txt", " "]
+)
+@pytest.mark.parametrize("where", ["source", "cover"])
+def test_paths_cannot_leave_the_book_folder(base, path, where):
+    if where == "source":
+        base["source"]["file"] = path
+    else:
+        base["cover"] = {"mode": "image", "file": path}
+    with pytest.raises(ConfigError) as exc:
+        parse_config(base)
+    assert f"{where}.file" in issue_paths(exc.value)
+
+
+def test_relative_paths_inside_the_folder_are_kept(base):
+    base["cover"] = {"mode": "image", "file": "cache/cover/01.jpg"}
+    assert parse_config(base).cover.file == "cache/cover/01.jpg"
+
+
+def test_missing_book_yaml_is_a_config_error(tmp_path):
+    with pytest.raises(ConfigError, match="cannot read"):
+        load_book_config(tmp_path)
+
+
+def test_missing_source_is_a_config_error(base, tmp_path):
+    (tmp_path / "book.yaml").write_text(yaml.safe_dump(base), encoding="utf-8")
+    with pytest.raises(ConfigError) as exc:
+        load_book_config(tmp_path)
+    assert issue_paths(exc.value) == ["source.file"]

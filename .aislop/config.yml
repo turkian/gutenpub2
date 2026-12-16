@@ -1,0 +1,58 @@
+# aislop: deterministic checks for the slop coding agents leave behind (https://scanaislop.com).
+# Run with `make slop` (report) or `make verify` (gate). Needs Node.js >= 20.
+version: 1
+
+exclude:
+  - "tests/fixtures/**"
+  - "docs/**"
+  - "openspec/**"
+  - ".agents/**"
+  - ".claude/**"
+  - "books/**"
+  - "build/**"
+  - "input/**"
+
+engines:
+  format: true
+  lint: true
+  code-quality: true
+  ai-slop: true
+  architecture: false
+  security: true
+
+# Lint and format with the project's pinned ruff and its [tool.ruff] settings in pyproject.toml,
+# so aislop and `make lint` never disagree.
+lint:
+  ruff: project
+
+quality:
+  maxFunctionLoc: 80
+  maxFileLoc: 400
+  maxNesting: 5
+  maxParams: 6
+
+security:
+  audit: false # the dependency audit queries online advisory databases; checks stay offline
+
+rules:
+  # False positive: page classes (titlepage, rights, pg-fields, thanks, single) are written by
+  # html.py inside f-strings, which the CSS scan cannot see.
+  ai-slop/unused-css: "off"
+
+overrides:
+  # Typer declares each command-line option as a parameter.
+  - files: ["src/gutenpub/cli.py"]
+    quality:
+      maxParams: 10
+  # Tests build fixture books inline; length there is data, not logic.
+  - files: ["tests/**"]
+    quality:
+      maxFunctionLoc: 120
+      maxFileLoc: 600
+
+ci:
+  failBelow: 90
+  format: json # the only value the schema accepts; `make slop` passes --human for people
+
+telemetry:
+  enabled: false

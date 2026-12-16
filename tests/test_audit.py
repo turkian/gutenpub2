@@ -6,19 +6,21 @@ import io
 from datetime import UTC, datetime
 
 import pytest
-from conftest import make_config, synthetic
 from PIL import Image
 
+from conftest import make_config, synthetic
 from gutenpub.analyse import analyse
-from gutenpub.audit import audit_content, audit_package
+from gutenpub.audit import audit_content
 from gutenpub.cleanup import clean_book
 from gutenpub.config import dump_config
 from gutenpub.epub import epub_files, file_as
-from gutenpub.gates import GateIssue, GateReport, run_gates
-from gutenpub.html import render_book
+from gutenpub.gates import GateReport, run_gates
 from gutenpub.init import InitResult
+from gutenpub.issues import GateIssue
 from gutenpub.llm import ScriptedClient
 from gutenpub.loop import run_loop
+from gutenpub.package_audit import audit_package
+from gutenpub.pages import render_book
 
 MODIFIED = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
 NO_ISSUES = {"issues": []}
@@ -28,10 +30,18 @@ def three_chapters(declared: int = 3):
     """A short novel with three chapters, of which only `declared` are in book.yaml."""
     body = []
     for n, numeral in enumerate(("I", "II", "III"), 1):
-        body += ["", f"CHAPTER {numeral}", "", f"The text of chapter {n} goes on for a while, then it ends.", ""]
+        body += [
+            "",
+            f"CHAPTER {numeral}",
+            "",
+            f"The text of chapter {n} goes on for a while, then it ends.",
+            "",
+        ]
     source = synthetic("\n".join(body))
-    chapters = [{"line": source.lines.index(f"CHAPTER {numeral}") + 1, "label": f"Chapter {numeral}"}
-                for numeral in ("I", "II", "III")[:declared]]
+    chapters = [
+        {"line": source.lines.index(f"CHAPTER {numeral}") + 1, "label": f"Chapter {numeral}"}
+        for numeral in ("I", "II", "III")[:declared]
+    ]
     config = make_config(source, structure={"chapters": chapters})
     config.meta.title, config.meta.author, config.meta.gutenberg_id = "Three Chapters", "Jane Q. Writer", 1
     return source, config
@@ -83,18 +93,62 @@ def test_creator_sort_name():
     ("path", "old", "new", "expected"),
     [
         ("OEBPS/content.opf", "<dc:language>en</dc:language>", "", "error: the package has no dc:language"),
-        ("OEBPS/content.opf", '<meta property="dcterms:modified">', '<meta property="x:y">', "dcterms:modified"),
-        ("OEBPS/content.opf", 'property="role"', 'property="x"', "warning: dc:creator has no role refinement"),
-        ("OEBPS/content.opf", 'properties="cover-image"', "", "error: no manifest item is marked as the cover"),
-        ("OEBPS/content.opf", '<meta property="schema:accessibilitySummary">', '<meta property="x:s">',
-         "warning: the accessibility metadata lacks schema:accessibilitySummary"),
-        ("OEBPS/nav.xhtml", '<a epub:type="bodymatter"', '<a epub:type="x"', "landmarks do not point at the bodymatter"),
-        ("OEBPS/text/chapter-002.xhtml", "<p ", '<p style="color:red" ', "error: chapter-002.xhtml has inline style"),
-        ("OEBPS/text/chapter-002.xhtml", ' lang="en"', ' lang="fr"', "error: chapter-002.xhtml does not declare"),
+        (
+            "OEBPS/content.opf",
+            '<meta property="dcterms:modified">',
+            '<meta property="x:y">',
+            "dcterms:modified",
+        ),
+        (
+            "OEBPS/content.opf",
+            'property="role"',
+            'property="x"',
+            "warning: dc:creator has no role refinement",
+        ),
+        (
+            "OEBPS/content.opf",
+            'properties="cover-image"',
+            "",
+            "error: no manifest item is marked as the cover",
+        ),
+        (
+            "OEBPS/content.opf",
+            '<meta property="schema:accessibilitySummary">',
+            '<meta property="x:s">',
+            "warning: the accessibility metadata lacks schema:accessibilitySummary",
+        ),
+        (
+            "OEBPS/nav.xhtml",
+            '<a epub:type="bodymatter"',
+            '<a epub:type="x"',
+            "landmarks do not point at the bodymatter",
+        ),
+        (
+            "OEBPS/text/chapter-002.xhtml",
+            "<p ",
+            '<p style="color:red" ',
+            "error: chapter-002.xhtml has inline style",
+        ),
+        (
+            "OEBPS/text/chapter-002.xhtml",
+            ' lang="en"',
+            ' lang="fr"',
+            "error: chapter-002.xhtml does not declare",
+        ),
         ("OEBPS/text/chapter-002.xhtml", ' epub:type="bodymatter"', "", "front, body or back matter"),
-        ("OEBPS/text/chapter-002.xhtml", "</h1>", "</h1><h3>Scene</h3>", "error: chapter-002.xhtml skips a heading"),
+        (
+            "OEBPS/text/chapter-002.xhtml",
+            "</h1>",
+            "</h1><h3>Scene</h3>",
+            "error: chapter-002.xhtml skips a heading",
+        ),
         ("OEBPS/text/chapter-002.xhtml", "<h1", "<h1>Chapter</h1><h1", "splits one heading"),
-        ("OEBPS/css/book.css", "body {", "body { position: fixed; ", "warning: book.css uses `position: fixed`"),
+        (
+            "OEBPS/css/book.css",
+            "body {",
+            "body { position: fixed; ",
+            "warning: book.css uses `position: fixed`",
+        ),
         ("OEBPS/css/book.css", "body {", "body { font-size: 12px; ", "absolute font size"),
     ],
 )
@@ -111,7 +165,9 @@ def test_contents_must_follow_the_reading_order(package):
 
 def test_page_with_heading_missing_from_contents(package):
     files = edited(package, "OEBPS/nav.xhtml", '<li><a href="text/chapter-002.xhtml">Chapter II</a></li>', "")
-    assert any("chapter-002.xhtml has a heading but is not in the table of contents" in f for f in faults(files))
+    assert any(
+        "chapter-002.xhtml has a heading but is not in the table of contents" in f for f in faults(files)
+    )
 
 
 # --------------------------------------------------------------------------- content
@@ -125,11 +181,21 @@ def test_missed_heading_is_a_book_fault():
 
 
 def test_gutenberg_text_and_transcriber_note():
-    source = synthetic("\n".join([
-        "", "CHAPTER I", "", "Story text that is long enough to count.", "",
-        "Transcriber's Note: obvious typos were fixed.", "",
-        "More of this file is available from Project Gutenberg.", "",
-    ]))
+    source = synthetic(
+        "\n".join(
+            [
+                "",
+                "CHAPTER I",
+                "",
+                "Story text that is long enough to count.",
+                "",
+                "Transcriber's Note: obvious typos were fixed.",
+                "",
+                "More of this file is available from Project Gutenberg.",
+                "",
+            ]
+        )
+    )
     config = make_config(source, structure={"chapters": [{"line": source.lines.index("CHAPTER I") + 1}]})
     audit = audit_content(clean_book(config, source))
     assert [i.code for i in audit.issues] == ["leftover"]
@@ -163,11 +229,13 @@ def test_loop_fixes_audit_fault_rebuilds_and_reevaluates(tmp_path):
     source, missing = three_chapters(declared=2)
     _, complete = three_chapters(declared=3)
     complete = complete.model_copy(update={"source": missing.source})
-    client = ScriptedClient({
-        "plan": [{"book_yaml": dump_config(missing), "notes": []}],
-        "review": [NO_ISSUES],
-        "patch": [{"book_yaml": dump_config(complete), "notes": ["added Chapter III"]}],
-    })
+    client = ScriptedClient(
+        {
+            "plan": [{"book_yaml": dump_config(missing), "notes": []}],
+            "review": [NO_ISSUES],
+            "patch": [{"book_yaml": dump_config(complete), "notes": ["added Chapter III"]}],
+        }
+    )
     book_dir = tmp_path / "three"
     book_dir.mkdir()
     outcome = run_loop(book_dir, source, analyse(source), missing, client=client, epubcheck=False)
@@ -181,13 +249,15 @@ def test_loop_fixes_audit_fault_rebuilds_and_reevaluates(tmp_path):
 
 
 def test_pipeline_faults_are_not_sent_to_claude_and_block_the_verdict(tmp_path, monkeypatch):
-    import gutenpub.gates as gates
+    from gutenpub import gates
 
     fault = GateIssue("package", "the package has no dc:language", "error")
     real = gates.check_package
     monkeypatch.setattr(gates, "check_package", lambda *a: (real(*a)[0] + [fault], real(*a)[1]))
     source, config = three_chapters()
-    client = ScriptedClient({"plan": [{"book_yaml": dump_config(config), "notes": []}], "review": [NO_ISSUES]})
+    client = ScriptedClient(
+        {"plan": [{"book_yaml": dump_config(config), "notes": []}], "review": [NO_ISSUES]}
+    )
     book_dir = tmp_path / "three"
     book_dir.mkdir()
     outcome = run_loop(book_dir, source, analyse(source), config, client=client, epubcheck=False)
@@ -200,6 +270,6 @@ def test_pipeline_faults_are_not_sent_to_claude_and_block_the_verdict(tmp_path, 
 
 def test_verdict_ignores_pipeline_warnings(tmp_path):
     source, config = three_chapters()
-    report = GateReport(issues=[GateIssue("package", "no <meta name=\"cover\">", "warning")])
+    report = GateReport(issues=[GateIssue("package", 'no <meta name="cover">', "warning")])
     result = InitResult(tmp_path, config, analyse(source), report, True)
     assert result.verdict.startswith("READY")

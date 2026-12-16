@@ -7,6 +7,8 @@ their numbers and, after `->`, what the pipeline made of them.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from gutenpub.analyse import Analysis
 from gutenpub.blocks import BookContent, Paragraph, plain
 from gutenpub.config import BookConfig
@@ -27,8 +29,11 @@ def short_span(source: Source, first: int, last: int, head: int = 4, tail: int =
     if last - first + 1 <= head + tail + 1:
         return numbered(source, first, last)
     skipped = last - first + 1 - head - tail
-    return [*numbered(source, first, first + head - 1), f"        … {skipped} lines …",
-            *numbered(source, last - tail + 1, last)]
+    return [
+        *numbered(source, first, first + head - 1),
+        f"        … {skipped} lines …",
+        *numbered(source, last - tail + 1, last),
+    ]
 
 
 class Budget:
@@ -66,8 +71,9 @@ def contents_outline(content: BookContent) -> list[str]:
         if section.level == "work" and section.implicit:
             continue
         depth = DEPTH.get(section.level, 0)
-        if section.level == "chapter" and not any(s.level in ("work", "part") and not getattr(s, "implicit", False)
-                                                  for s in content.sections()):
+        if section.level == "chapter" and not any(
+            s.level in ("work", "part") and not getattr(s, "implicit", False) for s in content.sections()
+        ):
             depth = 0
         where = f"line {section.line}" if section.line else "no line"
         lines.append(f"    {'  ' * depth}{section.heading or '(untitled)'}  [{section.level}, {where}]")
@@ -87,7 +93,7 @@ def review_excerpts(
     source: Source,
     analysis: Analysis | None,
     limit: int = REVIEW_BUDGET,
-    cited: list[tuple[int, int]] = (),
+    cited: Sequence[tuple[int, int]] = (),
 ) -> str:
     """`cited`: source line ranges named by earlier notes or the audit's hints, shown first so
     the review can answer the open questions they raise."""
@@ -101,8 +107,10 @@ def review_excerpts(
         if len(shown) == MAX_CITED:
             break
         shown.append((first, last))
-        budget.add(f"lines {first}-{last}, named in the notes or hints",
-                   short_span(source, first - CITED_RADIUS, last + CITED_RADIUS, head=12, tail=4))
+        budget.add(
+            f"lines {first}-{last}, named in the notes or hints",
+            short_span(source, first - CITED_RADIUS, last + CITED_RADIUS, head=12, tail=4),
+        )
     budget.add("start of the body", numbered(source, start, start + 7))
 
     node_lines: set[int] = set()
@@ -132,20 +140,27 @@ def review_excerpts(
         budget.add(f"longest paragraph at line {paragraph.lines[0]}", lines)
 
     heading_like = [
-        p for p in paragraphs
-        if len(p.lines) == 1 and len(plain(p.text)) <= 40 and not plain(p.text).rstrip().endswith((".", "!", "?", "»", "”", '"'))
+        p
+        for p in paragraphs
+        if len(p.lines) == 1
+        and len(plain(p.text)) <= 40
+        and not plain(p.text).rstrip().endswith((".", "!", "?", "»", "”", '"'))
     ]
     for paragraph in heading_like[:10]:
         n = paragraph.lines[0]
-        budget.add(f"short line kept as a paragraph at line {n}",
-                   [*numbered(source, n - 1, n + 1), "    -> kept as a paragraph"])
+        budget.add(
+            f"short line kept as a paragraph at line {n}",
+            [*numbered(source, n - 1, n + 1), "    -> kept as a paragraph"],
+        )
 
     if analysis:
         unused = [c for c in analysis.candidates if c.line not in node_lines and start <= c.line <= end]
         removed = {n for r in content.removals for n in range(r.first, r.last + 1)}
         for candidate in [c for c in unused if c.line not in removed][:15]:
-            budget.add(f"heading-like line not used as a heading ({candidate.kind}) at line {candidate.line}",
-                       numbered(source, candidate.line - 1, candidate.line + 2))
+            budget.add(
+                f"heading-like line not used as a heading ({candidate.kind}) at line {candidate.line}",
+                numbered(source, candidate.line - 1, candidate.line + 2),
+            )
 
     budget.add("end of the body", numbered(source, end - 5, end))
     return budget.text()
@@ -157,8 +172,10 @@ def plan_excerpts(analysis: Analysis, limit: int = PLAN_BUDGET) -> str:
     budget = Budget(limit)
     budget.add("start of the body", numbered(source, start, start + 59))
     for candidate in analysis.candidates[:120]:
-        budget.add(f"heading candidate ({candidate.kind}) at line {candidate.line}",
-                   numbered(source, candidate.line - 1, candidate.line + 2))
+        budget.add(
+            f"heading candidate ({candidate.kind}) at line {candidate.line}",
+            numbered(source, candidate.line - 1, candidate.line + 2),
+        )
     for first, last in analysis.verse[:10]:
         budget.add(f"verse-like lines {first}-{last}", numbered(source, first, last))
     budget.add("end of the body", numbered(source, end - 29, end + 2))

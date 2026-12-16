@@ -4,23 +4,37 @@ from __future__ import annotations
 
 import pytest
 import yaml
-from conftest import BOOKS, synthetic
 from typer.testing import CliRunner
 
-from gutenpub.analyse import analyse, draft_config, parse_header, smart_title
+from conftest import BOOKS, synthetic
+from gutenpub.analyse import analyse, draft_config
 from gutenpub.cli import app
-from gutenpub.config import parse_config, validate_against_source
+from gutenpub.config import parse_config
 from gutenpub.gates import run_gates
+from gutenpub.gutenberg import parse_header
 from gutenpub.init import InitError, init_book
 from gutenpub.source import Source
+from gutenpub.text import smart_title
+from gutenpub.validation import validate_against_source
 
 SAMPLES = {
     "gods-of-mars.txt": ("The Gods of Mars", "Edgar Rice Burroughs", "en", 64, "May 1, 1993"),
-    "voyage-au-centre-de-la-terre.txt": ("Voyage au Centre de la Terre", "Jules Verne", "fr", 4791, "December 1, 2003"),
+    "voyage-au-centre-de-la-terre.txt": (
+        "Voyage au Centre de la Terre",
+        "Jules Verne",
+        "fr",
+        4791,
+        "December 1, 2003",
+    ),
     "all-cats-are-gray.txt": ("All cats are gray", "Andre Norton", "en", 29019, "June 1, 2009"),
     "the-eyes-have-it.txt": ("The Eyes Have It", "Philip K. Dick", "en", 31516, "March 6, 2010"),
-    "astounding-1930-12.txt": ("Astounding Stories of Super-Science, December 1930", "Various", "en", 30691,
-                               "December 17, 2009"),
+    "astounding-1930-12.txt": (
+        "Astounding Stories of Super-Science, December 1930",
+        "Various",
+        "en",
+        30691,
+        "December 17, 2009",
+    ),
 }
 
 
@@ -36,7 +50,9 @@ def analyses():
 def test_standard_header(name):
     source = Source.read(BOOKS / name)
     header = parse_header(source)
-    assert (header.title, header.author, header.language, header.ebook_id, header.release_date) == SAMPLES[name]
+    assert (header.title, header.author, header.language, header.ebook_id, header.release_date) == SAMPLES[
+        name
+    ]
     assert source.line(header.start_marker).startswith("*** START OF")
     assert source.line(header.end_marker).startswith("*** END OF")
     assert source.line(header.body_start).strip() and source.line(header.body_end).strip()
@@ -67,7 +83,7 @@ def test_gods_of_mars_structure(analyses):
         assert chapter.heading_lines == 2 and chapter.title
     assert (a.chapters[0].label, a.chapters[0].title) == ("Chapter I", "The Plant Men")
     assert [(s.kind, s.title) for s in a.front] == [("foreword", "Foreword")]
-    assert ("plain-text table of contents" in [r for _, _, r in a.drops])
+    assert "plain-text table of contents" in [r for _, _, r in a.drops]
 
 
 def test_verne_lone_roman_numerals(analyses):
@@ -155,11 +171,15 @@ def test_no_api_key(tmp_path, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "no-config"))  # no `ant auth login` profile
     monkeypatch.chdir(tmp_path)  # and no .env with a real key
-    result = CliRunner().invoke(app, ["init", str(BOOKS / "voyage-au-centre-de-la-terre.txt"),
-                                      "--books-dir", str(tmp_path), "--no-check"])
+    result = CliRunner().invoke(
+        app,
+        ["init", str(BOOKS / "voyage-au-centre-de-la-terre.txt"), "--books-dir", str(tmp_path), "--no-check"],
+    )
     assert result.exit_code == 0, result.output
     assert "LLM loop skipped" in result.output and "heuristic-only draft" in result.output
-    config = parse_config(yaml.safe_load((tmp_path / "voyage-au-centre-de-la-terre" / "book.yaml").read_text()))
+    config = parse_config(
+        yaml.safe_load((tmp_path / "voyage-au-centre-de-la-terre" / "book.yaml").read_text())
+    )
     assert config.meta.language == "fr" and len(config.structure.works[0].chapters) == 45
 
 
@@ -183,7 +203,11 @@ def test_clean_draft_passes_gates(analyses):
 
 
 def test_merged_paragraphs_flagged():
-    body = "\n" + "\n".join(f"Sentence number {i} of a book typed without blank lines." for i in range(400)) + "\n"
+    body = (
+        "\n"
+        + "\n".join(f"Sentence number {i} of a book typed without blank lines." for i in range(400))
+        + "\n"
+    )
     source = synthetic(body)
     report = run_gates(draft_config(analyse(source)), source, epubcheck=False)
     assert any(i.code == "long_paragraph" for i in report.issues)
@@ -198,8 +222,10 @@ def test_invalid_config_is_an_error(analyses):
 
 
 def test_blank_line_between_every_line_flagged():
-    lines = [f"this sentence number {i} goes on and on past the end of" if i % 4 else f"line {i} ends here."
-             for i in range(60)]
+    lines = [
+        f"this sentence number {i} goes on and on past the end of" if i % 4 else f"line {i} ends here."
+        for i in range(60)
+    ]
     source = synthetic("\n" + "\n\n".join(lines) + "\n")
     report = run_gates(draft_config(analyse(source)), source, epubcheck=False)
     assert any(i.code == "one_line_paragraphs" for i in report.issues)
@@ -244,20 +270,32 @@ def test_synthetic_anthology_and_single_byline():
 
     story = "\n\nText of the story, a sentence long enough to be a paragraph.\n"
     anthology = synthetic(
-        "\nFIRST STORY\n\n_By Ann Author_\n" + story + "\nCHAPTER I\n" + story + "\nCHAPTER II\n" + story
-        + "\nSecond Story\n\nBy Bob Writer\n" + story
+        "\nFIRST STORY\n\n_By Ann Author_\n"
+        + story
+        + "\nCHAPTER I\n"
+        + story
+        + "\nCHAPTER II\n"
+        + story
+        + "\nSecond Story\n\nBy Bob Writer\n"
+        + story
     )
     analysis = analyse(anthology)
     assert [(w.title, w.author, len(w.chapters)) for w in analysis.works] == [
-        ("First Story", "Ann Author", 2), ("Second Story", "Bob Writer", 0)]
+        ("First Story", "Ann Author", 2),
+        ("Second Story", "Bob Writer", 0),
+    ]
 
-    novel = synthetic("\nTHE NOVEL\n\n_By Ann Author_\n" + story + "\nCHAPTER I\n" + story + "\nCHAPTER II\n" + story)
+    novel = synthetic(
+        "\nTHE NOVEL\n\n_By Ann Author_\n" + story + "\nCHAPTER I\n" + story + "\nCHAPTER II\n" + story
+    )
     assert analyse(novel).works == []  # one byline is a title page, not an anthology
 
 
 def test_byline_inside_a_sentence_is_not_a_story():
-    from gutenpub.analyse import find_works
+    from gutenpub.anthology import find_works
 
-    text = synthetic('\n"Spawn of the Stars,"\nby Charles W. Diffin, "Monsters of Moyen," by Arthur J. Burks.\n'
-                     '\nAnother line\nby Someone Else, and more text follows here.\n')
+    text = synthetic(
+        '\n"Spawn of the Stars,"\nby Charles W. Diffin, "Monsters of Moyen," by Arthur J. Burks.\n'
+        "\nAnother line\nby Someone Else, and more text follows here.\n"
+    )
     assert find_works(text, 1, text.line_count) == []

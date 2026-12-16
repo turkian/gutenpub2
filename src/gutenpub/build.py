@@ -7,16 +7,17 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from gutenpub.audit import audit_content, audit_package
+from gutenpub.audit import audit_content
 from gutenpub.blocks import Removal, TextIssue
 from gutenpub.cleanup import clean_book
-from gutenpub.config import load_book_config
 from gutenpub.cover import check_cover_credit, make_cover
 from gutenpub.epub import build_time, epub_files, write_epub
 from gutenpub.epubcheck import CheckResult, run_epubcheck
-from gutenpub.gates import GateIssue, check_numbering
-from gutenpub.html import render_book
-
+from gutenpub.gates import check_numbering
+from gutenpub.issues import GateIssue
+from gutenpub.package_audit import audit_package
+from gutenpub.pages import render_book
+from gutenpub.validation import load_book_config
 
 # Where Project Gutenberg's own text is shown instead of the body (design D16), by page id.
 MOVED_TO = {
@@ -56,8 +57,10 @@ class BuildReport:
         out.append(f"contents check: {len(self.contents)} error(s)")
         out += [f"  error: {issue.message}" for issue in self.contents]
         warnings = len(self.audit) - len(self.faults)
-        out.append(f"best-practices audit: {len(self.faults)} error(s), {warnings} warning(s), "
-                   f"{len(self.hints)} hint(s)")
+        out.append(
+            f"best-practices audit: {len(self.faults)} error(s), {warnings} warning(s), "
+            f"{len(self.hints)} hint(s)"
+        )
         out += [f"  {issue}" for issue in self.audit]
         out += [f"  hint: {hint}" for hint in self.hints]
         out.append(f"visible-text check: {len(self.text_issues)} warning(s)")
@@ -65,7 +68,7 @@ class BuildReport:
         moved = [r for r in self.removals if r.moved_to]
         if moved:
             out.append(f"moved to pages of their own: {len(moved)} passage(s)")
-            out += [f"  {r.describe()} -> {MOVED_TO.get(r.moved_to, r.moved_to)}" for r in moved]
+            out += [f"  {r.describe()} -> {MOVED_TO.get(r.moved_to or '', r.moved_to)}" for r in moved]
         removed = [r for r in self.removals if not r.moved_to]
         out.append(f"removals: {len(removed)} passage(s), {sum(r.count for r in removed)} non-blank line(s)")
         out += [f"  {r.describe()}" for r in removed]
@@ -75,13 +78,16 @@ class BuildReport:
             out.append(f"epubcheck: not run ({'; '.join(self.check.messages)})")
         else:
             out.append(
-                f"epubcheck: {self.check.errors} error(s), {self.check.fatals} fatal, {self.check.warnings} warning(s)"
+                f"epubcheck: {self.check.errors} error(s), {self.check.fatals} fatal, "
+                f"{self.check.warnings} warning(s)"
             )
             out += [f"  {m}" for m in self.check.messages]
         return out
 
 
-def build_book(book_dir: Path, build_root: Path, *, check: bool = True, modified: datetime | None = None) -> BuildReport:
+def build_book(
+    book_dir: Path, build_root: Path, *, check: bool = True, modified: datetime | None = None
+) -> BuildReport:
     """Build one book. Raises ConfigError when book.yaml, its source or its cover credit is invalid."""
     slug = book_dir.name
     config, source = load_book_config(book_dir)

@@ -17,11 +17,15 @@ def no_network(monkeypatch):
     """Cover search never reaches the network in tests: every request answers 404 at once."""
     import httpx
 
-    from gutenpub import coversearch
+    from gutenpub import coversources
 
-    monkeypatch.setattr(coversearch, "DEFAULT_TRANSPORT", httpx.MockTransport(lambda request: httpx.Response(404)))
-    monkeypatch.setattr(coversearch, "DEFAULT_DELAY", 0.0)
+    monkeypatch.setattr(
+        coversources, "DEFAULT_TRANSPORT", httpx.MockTransport(lambda request: httpx.Response(404))
+    )
+    monkeypatch.setattr(coversources, "DEFAULT_DELAY", 0.0)
     monkeypatch.setenv("GUTENPUB_CONTACT", "https://example.org/gutenpub-tests")
+
+
 MINI = FIXTURES / "mini"
 BOOKS = FIXTURES / "books"
 

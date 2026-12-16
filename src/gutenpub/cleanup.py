@@ -19,20 +19,27 @@ from gutenpub.blocks import (
     BookContent,
     Break,
     Caption,
+    Level,
     LineBlock,
     Paragraph,
+    Placement,
     Removal,
     Section,
     TextIssue,
 )
-from gutenpub.config import BookConfig, NodeRef, check_pattern, heading_line_numbers, iter_nodes
+from gutenpub.config import Block as BlockConfig
+from gutenpub.config import BookConfig, Chapter, NodeRef, Part, Work, iter_nodes
+from gutenpub.config import Section as SectionConfig
 from gutenpub.gutenberg import gutenberg_matter
 from gutenpub.source import Source
+from gutenpub.validation import check_pattern, heading_line_numbers
 
 BREAK_RE = regex.compile(r"^\s*(?:(?:\*\s*){3,}|(?:-\s*){4,}|(?:[—–]\s*){2,}|(?:~\s*){3,}|(?:#\s*){3,})$")
 EMPHASIS_RE = regex.compile(r"(?<![\w_])_(?=[^\s_])(.+?)(?<=[^\s_])_(?![\w_])", regex.S)
 SPACES_RE = regex.compile(r"[ \t]+")
-ILLUSTRATION_RE = regex.compile(r"^\[Illustration(?:(?P<colon>:)\s*(?P<inner>.*)\]|\](?P<after>.*))$", regex.S | regex.I)
+ILLUSTRATION_RE = regex.compile(
+    r"^\[Illustration(?:(?P<colon>:)\s*(?P<inner>.*)\]|\](?P<after>.*))$", regex.S | regex.I
+)
 BARE_ILLUSTRATION_RE = regex.compile(r"\s*\[Illustration\]\s*", regex.I)
 SQUASH_RE = regex.compile(r"[\s_" + MARKERS + "]+")
 
@@ -53,7 +60,8 @@ def convert_emphasis(text: str) -> str:
 def convert_emphasis_rows(rows: list[str]) -> list[str]:
     """Emphasis for line blocks: may span rows, so markers are closed and reopened per row."""
     converted = convert_emphasis("\n".join(rows)).split("\n")
-    result, open_ = [], False
+    result: list[str] = []
+    open_ = False
     for row in converted:
         prefix = EM_OPEN if open_ and row else ""
         for ch in row:
@@ -148,8 +156,9 @@ class BlockBuilder:
         self.dropped_captions: list[int] = []
 
     def build(self, first: int, last: int) -> list[Block]:
+        """The blocks of lines first..last: configured line blocks, paragraphs, breaks, captions."""
         blocks: list[Block] = []
-        run: list[int] = []
+        run: list[int] = []  # lines of the paragraph being read
 
         def flush() -> None:
             if run:
@@ -160,59 +169,60 @@ class BlockBuilder:
         while n <= last:
             if n in self.line_blocks:
                 flush()
-                block_cfg = self.line_blocks[n]
-                end = min(block_cfg.lines[1], last)
-                numbers = [k for k in range(n, end + 1) if k not in self.removals]
-                rows = dedent_rows([self.source.line(k) for k in numbers])
-                while rows and not rows[0]:
-                    rows.pop(0)
-                    numbers.pop(0)
-                while rows and not rows[-1]:
-                    rows.pop()
-                    numbers.pop()
-                if rows and block_cfg.kind == "quote":
-                    # Reflow: one paragraph per blank-separated group, groups kept apart.
-                    groups: list[list[str]] = [[]]
-                    for row in rows:
-                        if row.strip():
-                            groups[-1].append(row)
-                        elif groups[-1]:
-                            groups.append([])
-                    texts = [convert_emphasis(join_lines(g)) for g in groups if g]
-                    rows = [part for i, t in enumerate(texts) for part in ([""] if i else []) + [t]]
-                    blocks.append(LineBlock("quote", rows, tuple(numbers)))
-                elif rows and block_cfg.kind == "preformatted":
-                    # A cipher or a table: spacing and every character kept as in the source.
-                    blocks.append(LineBlock("preformatted", rows, tuple(numbers)))
-                elif rows:
-                    # Keep the indentation, collapse only the spaces inside each row.
-                    rows = [r[: len(r) - len(r.lstrip())] + SPACES_RE.sub(" ", r.lstrip()) for r in rows]
-                    blocks.append(LineBlock(block_cfg.kind, convert_emphasis_rows(rows), tuple(numbers)))
+                end = min(self.line_blocks[n].lines[1], last)
+                blocks.extend(self._line_block(self.line_blocks[n], n, end))
                 n = end + 1
                 continue
-            if n in self.removals:
-                n += 1
-                continue
-            text = self.source.line(n)
-            if not text.strip():
-                flush()
-            elif BREAK_RE.match(text) and not run:
-                if blocks and not isinstance(blocks[-1], Break):
-                    blocks.append(Break((n,)))
-                elif blocks:
-                    blocks[-1] = Break(blocks[-1].lines + (n,))
+            if n not in self.removals:
+                text = self.source.line(n)
+                if not text.strip():
+                    flush()
+                elif BREAK_RE.match(text) and not run:
+                    _add_break(blocks, n)
                 else:
-                    blocks.append(Break((n,)))
-            else:
-                run.append(n)
+                    run.append(n)
             n += 1
         flush()
-        # A break at the very start or end of a section carries no meaning.
-        while blocks and isinstance(blocks[0], Break):
-            self.removals.add_lines(self.source, list(blocks.pop(0).lines), "section break at the edge of a section")
-        while blocks and isinstance(blocks[-1], Break):
-            self.removals.add_lines(self.source, list(blocks.pop().lines), "section break at the edge of a section")
+        self._trim_edge_breaks(blocks)
         return blocks
+
+    def _line_block(self, config: BlockConfig, first: int, last: int) -> list[Block]:
+        """A `blocks:` entry of book.yaml: verse and letters keep their lines, quotes are reflowed."""
+        numbers = [k for k in range(first, last + 1) if k not in self.removals]
+        rows = dedent_rows([self.source.line(k) for k in numbers])
+        while rows and not rows[0]:
+            rows.pop(0)
+            numbers.pop(0)
+        while rows and not rows[-1]:
+            rows.pop()
+            numbers.pop()
+        if not rows:
+            return []
+        if config.kind == "quote":
+            # Reflow: one paragraph per blank-separated group, groups kept apart.
+            groups: list[list[str]] = [[]]
+            for row in rows:
+                if row.strip():
+                    groups[-1].append(row)
+                elif groups[-1]:
+                    groups.append([])
+            texts = [convert_emphasis(join_lines(g)) for g in groups if g]
+            rows = [part for i, t in enumerate(texts) for part in ([""] if i else []) + [t]]
+            return [LineBlock("quote", rows, tuple(numbers))]
+        if config.kind == "preformatted":
+            # A cipher or a table: spacing and every character kept as in the source.
+            return [LineBlock("preformatted", rows, tuple(numbers))]
+        # Keep the indentation, collapse only the spaces inside each row.
+        rows = [r[: len(r) - len(r.lstrip())] + SPACES_RE.sub(" ", r.lstrip()) for r in rows]
+        return [LineBlock(config.kind, convert_emphasis_rows(rows), tuple(numbers))]
+
+    def _trim_edge_breaks(self, blocks: list[Block]) -> None:
+        """A break at the very start or end of a section carries no meaning: it is removed and logged."""
+        reason = "section break at the edge of a section"
+        while blocks and isinstance(blocks[0], Break):
+            self.removals.add_lines(self.source, list(blocks.pop(0).lines), reason)
+        while blocks and isinstance(blocks[-1], Break):
+            self.removals.add_lines(self.source, list(blocks.pop().lines), reason)
 
     def _paragraph(self, numbers: list[int]) -> list[Block]:
         text = join_lines([self.source.line(n) for n in numbers])
@@ -233,13 +243,23 @@ class BlockBuilder:
         return [Paragraph(convert_emphasis(text), tuple(numbers))]
 
 
+def _add_break(blocks: list[Block], n: int) -> None:
+    """A section break line; consecutive break lines make one break."""
+    if blocks and isinstance(blocks[-1], Break):
+        blocks[-1] = Break((*blocks[-1].lines, n))
+    else:
+        blocks.append(Break((n,)))
+
+
 # --------------------------------------------------------------------------- structure
 
 
-def _own_ranges(config: BookConfig, source: Source) -> tuple[dict[int, tuple[tuple[int, ...], tuple[int, int]]], list[NodeRef]]:
+def _own_ranges(
+    config: BookConfig, source: Source
+) -> tuple[dict[int, tuple[tuple[int, ...], tuple[int, int]]], list[NodeRef]]:
     """For each node (by id): (heading lines, [first, last] of its own text)."""
     refs = list(iter_nodes(config.structure))
-    ranges = {}
+    ranges: dict[int, tuple[tuple[int, ...], tuple[int, int]]] = {}
     for i, ref in enumerate(refs):
         heading = tuple(heading_line_numbers(source, ref))
         first = (heading[-1] if heading else ref.line) + 1
@@ -248,12 +268,26 @@ def _own_ranges(config: BookConfig, source: Source) -> tuple[dict[int, tuple[tup
     return ranges, refs
 
 
-def build_tree(config: BookConfig, source: Source, builder: BlockBuilder) -> tuple[list[Section], list[Section], list[Section]]:
-    ranges, refs = _own_ranges(config, source)
-    structure = config.structure
+class _TreeBuilder:
+    """Sections for every node of the structure, each holding the blocks of its own text."""
 
-    def node_section(node, level, path, placement, **extra) -> Section:
-        heading, own = ranges[id(node)]
+    def __init__(self, config: BookConfig, source: Source, builder: BlockBuilder) -> None:
+        self.config = config
+        self.source = source
+        self.builder = builder
+        self.ranges, self.refs = _own_ranges(config, source)
+
+    def node_section(
+        self,
+        node: SectionConfig | Work | Part | Chapter,
+        level: Level,
+        path: str,
+        placement: Placement,
+        *,
+        kind: str | None = None,
+        author: str | None = None,
+    ) -> Section:
+        heading, own = self.ranges[id(node)]
         section = Section(
             level=level,
             path=path,
@@ -263,46 +297,67 @@ def build_tree(config: BookConfig, source: Source, builder: BlockBuilder) -> tup
             label=getattr(node, "label", None),
             title=node.title,
             text_lines=own,
-            **extra,
+            kind=kind,
+            author=author,
         )
-        section.blocks = builder.build(*own)
+        section.blocks = self.builder.build(*own)
         if section.label is None and section.title is None:
-            section.title = join_lines([source.line(n) for n in heading]) or None
+            section.title = join_lines([self.source.line(n) for n in heading]) or None
         return section
 
-    front: list[Section] = []
-    if refs and refs[0].line > config.body.start:
-        pre = Section(level="preamble", path="preamble", placement="front",
-                      text_lines=(config.body.start, refs[0].line - 1))
-        pre.blocks = builder.build(*pre.text_lines)
-        if pre.blocks:
-            front.append(pre)
-    for i, sec in enumerate(structure.front):
-        front.append(node_section(sec, "section", f"structure.front[{i}]", "front", kind=sec.kind))
+    def front(self) -> list[Section]:
+        """Untitled text before the first heading (the preamble), then the front sections."""
+        body = self.config.body
+        front: list[Section] = []
+        if self.refs and self.refs[0].line > body.start:
+            text_lines = (body.start, self.refs[0].line - 1)
+            pre = Section(level="preamble", path="preamble", placement="front", text_lines=text_lines)
+            pre.blocks = self.builder.build(*text_lines)
+            if pre.blocks:
+                front.append(pre)
+        for i, sec in enumerate(self.config.structure.front):
+            front.append(self.node_section(sec, "section", f"structure.front[{i}]", "front", kind=sec.kind))
+        return front
 
-    implicit_single = len(structure.works) == 1 and structure.works[0].implicit
-    works: list[Section] = []
-    for w, work in enumerate(structure.works):
-        wpath = "structure" if implicit_single else f"structure.works[{w}]"
+    def work(self, work: Work, path: str) -> Section:
         if work.line is not None:
-            section = node_section(work, "work", wpath, "body", author=work.author)
+            section = self.node_section(work, "work", path, "body", author=work.author)
         else:
-            section = Section(level="work", path=wpath, placement="body", title=work.title, implicit=True)
-            if not refs:
-                section.text_lines = (config.body.start, config.body.end)
-                section.blocks = builder.build(*section.text_lines)
+            section = Section(level="work", path=path, placement="body", title=work.title, implicit=True)
+            if not self.refs:
+                section.text_lines = (self.config.body.start, self.config.body.end)
+                section.blocks = self.builder.build(*section.text_lines)
         for p, part in enumerate(work.parts):
-            psec = node_section(part, "part", f"{wpath}.parts[{p}]", "body")
+            psec = self.node_section(part, "part", f"{path}.parts[{p}]", "body")
             for c, chap in enumerate(part.chapters):
-                psec.children.append(node_section(chap, "chapter", f"{wpath}.parts[{p}].chapters[{c}]", "body"))
+                psec.children.append(
+                    self.node_section(chap, "chapter", f"{path}.parts[{p}].chapters[{c}]", "body")
+                )
             section.children.append(psec)
         for c, chap in enumerate(work.chapters):
-            section.children.append(node_section(chap, "chapter", f"{wpath}.chapters[{c}]", "body"))
-        works.append(section)
+            section.children.append(self.node_section(chap, "chapter", f"{path}.chapters[{c}]", "body"))
+        return section
 
-    back = [node_section(sec, "section", f"structure.back[{i}]", "back", kind=sec.kind)
-            for i, sec in enumerate(structure.back)]
-    return front, works, back
+    def build(self) -> tuple[list[Section], list[Section], list[Section]]:
+        structure = self.config.structure
+        front = self.front()
+        implicit_single = len(structure.works) == 1 and structure.works[0].implicit
+        works = [
+            self.work(work, "structure" if implicit_single else f"structure.works[{w}]")
+            for w, work in enumerate(structure.works)
+        ]
+        back = [
+            self.node_section(sec, "section", f"structure.back[{i}]", "back", kind=sec.kind)
+            for i, sec in enumerate(structure.back)
+        ]
+        return front, works, back
+
+
+def build_tree(
+    config: BookConfig, source: Source, builder: BlockBuilder
+) -> tuple[list[Section], list[Section], list[Section]]:
+    """(front, works, back) sections in reading order."""
+    return _TreeBuilder(config, source, builder).build()
 
 
 # --------------------------------------------------------------------------- visible-text check
@@ -324,28 +379,31 @@ def check_visible_text(content: BookContent, source: Source, removals: Removals)
             raw = [source.line(n) for n in block.lines]
             if isinstance(block, Break):
                 continue
-            if isinstance(block, Paragraph):
-                expected, actual = _expected_caption(join_lines(raw)), block.text
-            elif isinstance(block, Caption):
+            if isinstance(block, Paragraph | Caption):
                 expected, actual = _expected_caption(join_lines(raw)), block.text
             else:
                 expected, actual = "".join(raw), "".join(block.rows)
             want, got = squash(expected), squash(actual)
             if want != got:
-                at = next((i for i, (a, b) in enumerate(zip(want, got)) if a != b), min(len(want), len(got)))
+                at = next(
+                    (i for i, (a, b) in enumerate(zip(want, got, strict=False)) if a != b),
+                    min(len(want), len(got)),
+                )
                 issues.append(
                     TextIssue(
                         section.path,
                         block.lines[0],
-                        f"text changed: expected …{want[max(0, at - 15):at + 25]}… "
-                        f"got …{got[max(0, at - 15):at + 25]}…",
+                        f"text changed: expected …{want[max(0, at - 15) : at + 25]}… "
+                        f"got …{got[max(0, at - 15) : at + 25]}…",
                     )
                 )
         if section.text_lines:
             first, last = section.text_lines
-            for n in range(first, last + 1):
-                if n not in owned and n not in removals and source.line(n).strip():
-                    issues.append(TextIssue(section.path, n, f"line lost: {source.line(n).strip()[:60]!r}"))
+            issues += [
+                TextIssue(section.path, n, f"line lost: {source.line(n).strip()[:60]!r}")
+                for n in range(first, last + 1)
+                if n not in owned and n not in removals and source.line(n).strip()
+            ]
     return issues
 
 
@@ -358,14 +416,20 @@ def clean_book(config: BookConfig, source: Source, *, apply_typography: bool = T
     builder = BlockBuilder(config, source, removals)
     front, works, back = build_tree(config, source, builder)
     removals.add_lines(source, builder.illustration_markers, "illustration marker without caption")
-    removals.add_lines(source, builder.dropped_captions, "illustration caption (illustrations.captions: drop)")
+    removals.add_lines(
+        source, builder.dropped_captions, "illustration caption (illustrations.captions: drop)"
+    )
     content = BookContent(front=front, works=works, back=back, removals=removals.log)
     content.gutenberg = gutenberg_matter(config, source)
     if content.gutenberg:
         for removal in removals.log:
             if removal.first == 1 and removal.last == config.body.start - 1:
                 removal.moved_to = "gutenberg"
-            elif removal.first == config.body.end + 1 and removal.last == source.line_count and content.gutenberg.licence:
+            elif (
+                removal.first == config.body.end + 1
+                and removal.last == source.line_count
+                and content.gutenberg.licence
+            ):
                 removal.moved_to = "licence"
     content.issues = check_visible_text(content, source, removals)
     if apply_typography:

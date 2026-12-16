@@ -7,6 +7,7 @@ them into <i>...</i> after escaping.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
@@ -52,6 +53,7 @@ class Break:
 Block = Paragraph | LineBlock | Caption | Break
 
 Level = Literal["preamble", "section", "work", "part", "chapter"]
+Placement = Literal["front", "body", "back"]
 
 
 @dataclass
@@ -60,7 +62,7 @@ class Section:
 
     level: Level
     path: str
-    placement: Literal["front", "body", "back"]
+    placement: Placement
     line: int | None = None
     heading_lines: tuple[int, ...] = ()
     label: str | None = None
@@ -79,7 +81,7 @@ class Section:
             return f"{self.label}: {self.title}"
         return self.label or self.title
 
-    def walk(self):
+    def walk(self) -> Iterator[Section]:
         yield self
         for child in self.children:
             yield from child.walk()
@@ -119,6 +121,6 @@ class BookContent:
     issues: list[TextIssue] = field(default_factory=list)
     gutenberg: GutenbergMatter | None = None  # Project Gutenberg credits and licence (D16)
 
-    def sections(self):
+    def sections(self) -> Iterator[Section]:
         for top in [*self.front, *self.works, *self.back]:
             yield from top.walk()

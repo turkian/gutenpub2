@@ -14,15 +14,28 @@ import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import yaml
 
 from gutenpub.analyse import Analysis
-from gutenpub.config import BookConfig, ConfigError, dump_config, parse_config_text, validate_against_source
+from gutenpub.blocks import BookContent
+from gutenpub.config import BookConfig, ConfigError, dump_config, parse_config_text
 from gutenpub.excerpts import patch_excerpts, plan_excerpts, review_excerpts
-from gutenpub.gates import PIPELINE_CODES, GateIssue, GateReport, run_gates
-from gutenpub.llm import CONFIG_ANSWER, REVIEW_ANSWER, AnthropicClient, Client, LLMError, Usage, render, system_prompt
+from gutenpub.gates import GateReport, run_gates
+from gutenpub.issues import PIPELINE_CODES, GateIssue
+from gutenpub.llm import (
+    CONFIG_ANSWER,
+    REVIEW_ANSWER,
+    AnthropicClient,
+    Client,
+    LLMError,
+    Usage,
+    render,
+    system_prompt,
+)
 from gutenpub.source import Source
+from gutenpub.validation import validate_against_source
 
 
 @dataclass
@@ -40,30 +53,28 @@ class LoopOutcome:
     unanswered: list[str] = field(default_factory=list)  # hints of the final book the review left unanswered
 
 
-def config_yaml(config: BookConfig) -> str:
-    return dump_config(config)
-
-
-def proposal(answer: dict, source: Source) -> tuple[BookConfig | None, list[GateIssue]]:
+def proposal(answer: dict[str, Any], source: Source) -> tuple[BookConfig | None, list[GateIssue]]:
     """Parse and validate a book.yaml proposed by the LLM."""
     text = answer.get("book_yaml", "")
     try:
         config = parse_config_text(text)
         validate_against_source(config, source)
     except ConfigError as error:
-        return None, [GateIssue("invalid_patch", f"the proposed book.yaml was rejected: {issue}", "error")
-                      for issue in error.issues]
+        return None, [
+            GateIssue("invalid_patch", f"the proposed book.yaml was rejected: {issue}", "error")
+            for issue in error.issues
+        ]
     return config, []
 
 
-def review_issue(item: dict) -> GateIssue:
+def review_issue(item: dict[str, Any]) -> GateIssue:
     line = int(item.get("line") or 0) or None
     message = str(item.get("problem", "")).strip()
     fix = str(item.get("fix", "")).strip()
     return GateIssue("review", f"{message} Fix: {fix}" if fix else message, "warning", line)
 
 
-def issue_key(issue: GateIssue) -> tuple:
+def issue_key(issue: GateIssue) -> tuple[str, int | None, str]:
     if issue.code == "review":  # wording varies between calls; the line and gist do not
         return (issue.code, issue.line, issue.message.split(" Fix:")[0].strip().lower()[:80])
     return issue.key()
@@ -74,8 +85,11 @@ def issues_text(issues: list[GateIssue]) -> str:
 
 
 UNDISMISSIBLE = frozenset({"review", "invalid_patch", "llm_error", "epubcheck_unavailable"}) | PIPELINE_CODES
-CITED = re.compile(r"\blines?\s+(\d+)(?:\s*(?:-|–|to|and)\s*(\d+))?", re.I)
+# Issues no book.yaml patch can fix: an unreachable LLM, a missing EPUBCheck, gutenpub's own faults.
+NOT_ACTIONABLE = frozenset({"llm_error", "epubcheck_unavailable"}) | PIPELINE_CODES
+CITED = re.compile(r"\blines?\s+(\d+)(?:\s*(?:-|–|to|and)\s*(\d+))?", re.IGNORECASE)
 MAX_NOTES = 30
+MAX_CITED_SPAN = 40  # a wider "lines a-b" mention is a range of chapters, not a passage to show
 
 
 def dismissible(issue: GateIssue) -> bool:
@@ -87,38 +101,45 @@ def dismissal_key(issue: GateIssue) -> tuple[str, int]:
     return (issue.code, issue.line or 0)
 
 
-def accept_dismissals(answer: dict, actionable: list[GateIssue]) -> tuple[dict[tuple[str, int], str], list[str]]:
+def accept_dismissals(
+    answer: dict[str, Any], actionable: list[GateIssue]
+) -> tuple[dict[tuple[str, int], str], list[str]]:
     """Dismissals that name a dismissible warning of this iteration; the others are refused in a note."""
     open_warnings = {dismissal_key(i): i for i in actionable if dismissible(i)}
-    accepted, refused = {}, []
+    accepted: dict[tuple[str, int], str] = {}
+    refused: list[str] = []
     for item in answer.get("dismissed") or []:
         key = (str(item.get("code", "")), int(item.get("line") or 0))
         reason = str(item.get("reason", "")).strip()
         if key in open_warnings and reason:
             accepted[key] = f"{open_warnings[key]} -- dismissed: {reason}"
         else:
-            refused.append(f"dismissal of {key[0]} (line {key[1]}) refused: only a deterministic warning "
-                           "of the current check, with a reason, can be dismissed")
+            refused.append(
+                f"dismissal of {key[0]} (line {key[1]}) refused: only a deterministic warning "
+                "of the current check, with a reason, can be dismissed"
+            )
     return accepted, refused
 
 
 def cited_lines(texts: list[str], line_count: int) -> list[tuple[int, int]]:
     """Source line ranges mentioned in notes or hints ("line 324", "lines 318-335")."""
-    spans = []
+    spans: list[tuple[int, int]] = []
     for text in texts:
         for match in CITED.finditer(text):
             first = int(match.group(1))
             last = int(match.group(2) or first)
-            if 1 <= first <= last <= line_count and last - first <= 40:
+            if 1 <= first <= last <= line_count and last - first <= MAX_CITED_SPAN:
                 spans.append((first, last))
     return spans
 
 
-def answer_text(item: dict) -> str:
-    return f"{str(item.get('about', '')).strip()}: {item.get('decision', '?')} ({str(item.get('reason', '')).strip()})"
+def answer_text(item: dict[str, Any]) -> str:
+    about = str(item.get("about", "")).strip()
+    reason = str(item.get("reason", "")).strip()
+    return f"{about}: {item.get('decision', '?')} ({reason})"
 
 
-def unanswered_hints(hints: list[str], answers: list[dict], line_count: int) -> list[str]:
+def unanswered_hints(hints: list[str], answers: list[dict[str, Any]], line_count: int) -> list[str]:
     """Hints whose source lines no answer of the review mentions."""
     answered = cited_lines([str(a.get("about", "")) for a in answers], line_count)
     left = []
@@ -142,15 +163,220 @@ def audit_text(gates: GateReport) -> str:
     return "\n".join(lines) or "- none"
 
 
-def save_iteration(folder: Path, config: BookConfig, gates: GateReport, issues: list[GateIssue], usage: Usage,
-                   notes: list[str]) -> None:
+def save_iteration(
+    folder: Path,
+    config: BookConfig,
+    gates: GateReport,
+    issues: list[GateIssue],
+    usage: Usage,
+    notes: list[str],
+) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "book.yaml").write_text(dump_config(config), encoding="utf-8")
-    (folder / "gates.json").write_text(json.dumps(gates.to_data(), indent=2, ensure_ascii=False), encoding="utf-8")
-    (folder / "issues.json").write_text(json.dumps([vars(i) for i in issues], indent=2, ensure_ascii=False),
-                                        encoding="utf-8")
-    (folder / "usage.json").write_text(json.dumps({**vars(usage), "notes": notes}, indent=2, ensure_ascii=False),
-                                       encoding="utf-8")
+    (folder / "gates.json").write_text(
+        json.dumps(gates.to_data(), indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    (folder / "issues.json").write_text(
+        json.dumps([vars(i) for i in issues], indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    (folder / "usage.json").write_text(
+        json.dumps({**vars(usage), "notes": notes}, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+
+
+def _stop_reason(
+    failed: bool, actionable: list[GateIssue], keys: frozenset[object], previous: frozenset[object] | None
+) -> str | None:
+    if failed:  # never report convergence for a review that did not happen
+        return "llm_error"
+    if not actionable:
+        return "converged"
+    if keys == previous:
+        return "no_progress"
+    return None
+
+
+class _Loop:
+    """The loop's state between steps: the current book.yaml, notes, dismissals and token usage."""
+
+    def __init__(
+        self,
+        book_dir: Path,
+        source: Source,
+        analysis: Analysis,
+        draft: BookConfig,
+        client: Client,
+        *,
+        epubcheck: bool,
+    ) -> None:
+        self.book_dir = book_dir
+        self.source = source
+        self.analysis = analysis
+        self.client = client
+        self.epubcheck = epubcheck
+        self.system = system_prompt()
+        self.history = book_dir / ".init"
+        self.current = draft
+        self.total = Usage()
+        self.pending: list[GateIssue] = []  # issues from the last proposal, for the next round
+        self.notes: list[str] = []  # the last plan or patch step's notes
+        self.all_notes: list[str] = []  # every step's notes, so an open question reaches the next review
+        self.dismissed: dict[tuple[str, int], str] = {}
+        self.answers: list[dict[str, Any]] = []  # of the last review
+        self.reviewed = False
+        self.failed = False  # no LLM: keep the draft, stop after one gate run
+        # A round's usage.json counts the call that wrote its book.yaml (plan or patch) and its review.
+        self.authoring = Usage()
+
+    def plan(self, draft: BookConfig) -> None:
+        """The LLM drafts book.yaml from the facts, the heuristic draft and excerpts."""
+        try:
+            answer = self.client.ask(
+                "plan",
+                self.system,
+                render(
+                    "plan",
+                    facts=json.dumps(self.analysis.facts(), ensure_ascii=False, indent=1),
+                    draft=dump_config(draft),
+                    excerpts=plan_excerpts(self.analysis),
+                ),
+                CONFIG_ANSWER,
+            )
+        except LLMError as error:
+            self.pending = [GateIssue("llm_error", str(error), "warning")]
+            self.failed = True
+            return
+        self.authoring = answer.usage
+        planned, self.pending = proposal(answer.data, self.source)
+        self.notes = [str(n) for n in answer.data.get("notes", [])]
+        self.all_notes += [f"plan: {n}" for n in self.notes]
+        if planned:
+            self.current = planned
+
+    def check(self, iteration: int) -> tuple[GateReport, list[GateIssue]]:
+        """Run the gates and, when the book builds, the review; save the round."""
+        step_usage, self.authoring = self.authoring, Usage()
+        gates = run_gates(self.current, self.source, analysis=self.analysis, epubcheck=self.epubcheck)
+        # A warning Claude dismissed with a reason is not raised again; it stays listed in book.yaml.
+        gate_issues = [i for i in gates.issues if not (dismissible(i) and dismissal_key(i) in self.dismissed)]
+        issues = [*self.pending, *gate_issues]
+        if not gates.book_errors and gates.content is not None and not self.failed:
+            issues += self.review(gates, gates.content, gate_issues, step_usage)
+        self.total.add(step_usage)
+        save_iteration(
+            self.history / f"iter-{iteration:02d}",
+            self.current,
+            gates,
+            issues,
+            step_usage,
+            [*self.notes, *(f"review answer: {answer_text(a)}" for a in self.answers)],
+        )
+        return gates, issues
+
+    def review(
+        self, gates: GateReport, content: BookContent, gate_issues: list[GateIssue], usage: Usage
+    ) -> list[GateIssue]:
+        cited = cited_lines([*self.all_notes, *gates.hints], self.source.line_count)
+        try:
+            answer = self.client.ask(
+                "review",
+                self.system,
+                render(
+                    "review",
+                    config=dump_config(self.current),
+                    gates=issues_text(gate_issues),
+                    audit=audit_text(gates),
+                    notes=notes_text(self.all_notes, self.dismissed),
+                    excerpts=review_excerpts(self.current, content, self.source, self.analysis, cited=cited),
+                ),
+                REVIEW_ANSWER,
+            )
+        except LLMError as error:
+            self.failed = True
+            return [GateIssue("llm_error", str(error), "warning")]
+        usage.add(answer.usage)
+        self.answers = list(answer.data.get("answers") or [])
+        self.reviewed = True
+        return [review_issue(item) for item in answer.data.get("issues", [])]
+
+    def patch(self, actionable: list[GateIssue], iteration: int) -> bool:
+        """The LLM fixes the issues in book.yaml; an invalid answer becomes an issue.
+
+        Returns False when the LLM could not be asked."""
+        lines = [i.line for i in actionable if i.line]
+        try:
+            answer = self.client.ask(
+                "patch",
+                self.system,
+                render(
+                    "patch",
+                    issues=issues_text(actionable),
+                    config=dump_config(self.current),
+                    excerpts=patch_excerpts(self.source, lines),
+                ),
+                CONFIG_ANSWER,
+            )
+        except LLMError as error:
+            self.pending = [GateIssue("llm_error", str(error), "warning")]
+            return False
+        self.authoring = answer.usage
+        patched, self.pending = proposal(answer.data, self.source)
+        self.notes = [str(n) for n in answer.data.get("notes", [])]
+        accepted, refused = accept_dismissals(answer.data, actionable)
+        self.dismissed.update(accepted)
+        self.notes += refused
+        self.all_notes += [f"patch {iteration}: {n}" for n in self.notes]
+        if patched:
+            self.current = patched
+        return True
+
+    def finish(
+        self, iterations: int, stop_reason: str, gates: GateReport, issues: list[GateIssue]
+    ) -> LoopOutcome:
+        """Write summary.yaml and gather the outcome."""
+        remaining = [str(i) for i in issues if stop_reason != "converged" and i.code not in PIPELINE_CODES]
+        books_root = self.book_dir.parent.parent
+        history = self.history.relative_to(books_root) if books_root in self.history.parents else self.history
+        summary = [
+            (
+                f"LLM loop ({self.client.model}): {iterations} iteration(s), "
+                f"stopped: {stop_reason.replace('_', ' ')}"
+            ),
+            f"tokens: {self.total.describe()}",
+            f"history: {history}",
+        ]
+        self.history.mkdir(parents=True, exist_ok=True)
+        (self.history / "summary.yaml").write_text(
+            yaml.safe_dump(
+                {
+                    "iterations": iterations,
+                    "stop_reason": stop_reason,
+                    "model": self.client.model,
+                    "usage": vars(self.total),
+                    "remaining": remaining,
+                    "dismissed": list(self.dismissed.values()),
+                },
+                sort_keys=False,
+                allow_unicode=True,
+            ),
+            encoding="utf-8",
+        )
+        unanswered = (
+            unanswered_hints(gates.hints, self.answers, self.source.line_count) if self.reviewed else []
+        )
+        return LoopOutcome(
+            config=self.current,
+            gates=gates,
+            iterations=iterations,
+            stop_reason=stop_reason,
+            remaining=remaining,
+            usage=self.total,
+            summary=summary,
+            dismissed=list(self.dismissed.values()),
+            notes=self.all_notes,
+            answers=[answer_text(a) for a in self.answers],
+            unanswered=unanswered,
+        )
 
 
 def run_loop(
@@ -163,128 +389,26 @@ def run_loop(
     epubcheck: bool = True,
     max_iterations: int = 5,
 ) -> LoopOutcome:
-    client = client or AnthropicClient()
-    system = system_prompt()
-    history = book_dir / ".init"
-    if history.exists():
-        shutil.rmtree(history)
-    total = Usage()
-    pending: list[GateIssue] = []
-    notes: list[str] = []
-    all_notes: list[str] = []  # every step's notes, so an open question reaches the next review
-    dismissed: dict[tuple[str, int], str] = {}
-    answers: list[dict] = []  # of the last review
-    reviewed = False
-    # A round's usage.json counts the call that wrote its book.yaml (plan or patch) and its review.
-    authoring = Usage()
-
-    # Plan: the LLM drafts book.yaml from the facts, the heuristic draft and excerpts.
-    current = draft
-    try:
-        answer = client.ask(
-            "plan",
-            system,
-            render("plan", facts=json.dumps(analysis.facts(), ensure_ascii=False, indent=1),
-                   draft=config_yaml(draft), excerpts=plan_excerpts(analysis)),
-            CONFIG_ANSWER,
-        )
-        authoring = answer.usage
-        planned, pending = proposal(answer.data, source)
-        notes = [str(n) for n in answer.data.get("notes", [])]
-        all_notes += [f"plan: {n}" for n in notes]
-        if planned:
-            current = planned
-    except LLMError as error:
-        pending = [GateIssue("llm_error", str(error), "warning")]
-    failed = any(i.code == "llm_error" for i in pending)  # no LLM: keep the draft, stop after one gate run
-
-    previous_keys: frozenset | None = None
-    stop_reason = "max_iterations"
+    """Plan, then gates -> review -> patch until nothing is left to fix, no progress, or max_iterations."""
+    loop = _Loop(book_dir, source, analysis, draft, client or AnthropicClient(), epubcheck=epubcheck)
+    if loop.history.exists():
+        shutil.rmtree(loop.history)
+    loop.plan(draft)
+    previous_keys: frozenset[object] | None = None
+    stop_reason = None
     gates = GateReport()
     issues: list[GateIssue] = []
     iteration = 0
     for iteration in range(1, max_iterations + 1):
-        step_usage, authoring = authoring, Usage()
-        gates = run_gates(current, source, analysis=analysis, epubcheck=epubcheck)
-        # A warning Claude dismissed with a reason is not raised again; it stays listed in book.yaml.
-        gate_issues = [i for i in gates.issues if not (dismissible(i) and dismissal_key(i) in dismissed)]
-        issues = [*pending, *gate_issues]
-        if not gates.book_errors and gates.content is not None and not failed:
-            cited = cited_lines([*all_notes, *gates.hints], source.line_count)
-            try:
-                answer = client.ask(
-                    "review",
-                    system,
-                    render("review", config=config_yaml(current), gates=issues_text(gate_issues),
-                           audit=audit_text(gates), notes=notes_text(all_notes, dismissed),
-                           excerpts=review_excerpts(current, gates.content, source, analysis, cited=cited)),
-                    REVIEW_ANSWER,
-                )
-                step_usage.add(answer.usage)
-                issues += [review_issue(item) for item in answer.data.get("issues", [])]
-                answers = list(answer.data.get("answers") or [])
-                reviewed = True
-            except LLMError as error:
-                issues.append(GateIssue("llm_error", str(error), "warning"))
-                failed = True
-        total.add(step_usage)
-        save_iteration(history / f"iter-{iteration:02d}", current, gates, issues, step_usage,
-                       [*notes, *(f"review answer: {answer_text(a)}" for a in answers)])
-
+        gates, issues = loop.check(iteration)
         # gutenpub's own faults cannot be fixed in book.yaml: they are reported, not patched.
-        actionable = [i for i in issues
-                      if i.code not in ("llm_error", "epubcheck_unavailable") and i.code not in PIPELINE_CODES]
-        keys = frozenset(issue_key(i) for i in actionable)
-        if failed:  # never report convergence for a review that did not happen
-            stop_reason = "llm_error"
-            break
-        if not actionable:
-            stop_reason = "converged"
-            break
-        if keys == previous_keys:
-            stop_reason = "no_progress"
-            break
-        if iteration == max_iterations:
+        actionable = [i for i in issues if i.code not in NOT_ACTIONABLE]
+        keys: frozenset[object] = frozenset(issue_key(i) for i in actionable)
+        stop_reason = _stop_reason(loop.failed, actionable, keys, previous_keys)
+        if stop_reason or iteration == max_iterations:
             break
         previous_keys = keys
-
-        # Patch: the LLM fixes the issues in book.yaml; an invalid answer becomes an issue.
-        lines = [i.line for i in actionable if i.line]
-        try:
-            answer = client.ask(
-                "patch",
-                system,
-                render("patch", issues=issues_text(actionable), config=config_yaml(current),
-                       excerpts=patch_excerpts(source, lines)),
-                CONFIG_ANSWER,
-            )
-            authoring = answer.usage
-            patched, pending = proposal(answer.data, source)
-            notes = [str(n) for n in answer.data.get("notes", [])]
-            accepted, refused = accept_dismissals(answer.data, actionable)
-            dismissed.update(accepted)
-            notes += refused
-            all_notes += [f"patch {iteration}: {n}" for n in notes]
-            if patched:
-                current = patched
-        except LLMError as error:
-            pending = [GateIssue("llm_error", str(error), "warning")]
+        if not loop.patch(actionable, iteration):
             stop_reason = "llm_error"
             break
-
-    remaining = [str(i) for i in issues if stop_reason != "converged" and i.code not in PIPELINE_CODES]
-    summary = [
-        f"LLM loop ({client.model}): {iteration} iteration(s), stopped: {stop_reason.replace('_', ' ')}",
-        f"tokens: {total.describe()}",
-        f"history: {history.relative_to(book_dir.parent.parent) if book_dir.parent.parent in history.parents else history}",
-    ]
-    (history / "summary.yaml").write_text(
-        yaml.safe_dump({"iterations": iteration, "stop_reason": stop_reason, "model": client.model,
-                        "usage": vars(total), "remaining": remaining,
-                        "dismissed": list(dismissed.values())}, sort_keys=False, allow_unicode=True),
-        encoding="utf-8",
-    )
-    unanswered = unanswered_hints(gates.hints, answers, source.line_count) if reviewed else []
-    return LoopOutcome(current, gates, iteration, stop_reason, remaining, total, summary,
-                       dismissed=list(dismissed.values()), notes=all_notes,
-                       answers=[answer_text(a) for a in answers], unanswered=unanswered)
+    return loop.finish(iteration, stop_reason or "max_iterations", gates, issues)

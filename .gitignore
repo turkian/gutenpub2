@@ -6,3 +6,8 @@ __pycache__/
 .env
 input/
 books/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.aislop/history.jsonl
+.aislop/ci-baseline.json

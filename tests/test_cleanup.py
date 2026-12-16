@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from conftest import BOOKS, body_bounds, find_line, make_config, synthetic
-
 from gutenpub.blocks import EM_CLOSE, EM_OPEN, Caption, LineBlock, Paragraph, plain
 from gutenpub.cleanup import check_visible_text, clean_book, collect_removals
 from gutenpub.source import Source
@@ -14,9 +13,10 @@ def all_blocks(content):
 
 
 def all_text(content) -> str:
-    parts = []
-    for block in all_blocks(content):
-        parts.append(" ".join(block.rows) if isinstance(block, LineBlock) else getattr(block, "text", ""))
+    parts = [
+        " ".join(block.rows) if isinstance(block, LineBlock) else getattr(block, "text", "")
+        for block in all_blocks(content)
+    ]
     return plain("\n".join(parts))
 
 
@@ -68,7 +68,11 @@ def test_roman_numeral_heading(verne):
 def test_two_line_heading_consumed(gods):
     config = make_config(
         gods,
-        structure={"chapters": [{"line": gods.lines.index("CHAPTER I") + 1, "heading_lines": 2, "label": "Chapter I"}]},
+        structure={
+            "chapters": [
+                {"line": gods.lines.index("CHAPTER I") + 1, "heading_lines": 2, "label": "Chapter I"}
+            ]
+        },
     )
     chapter = clean_book(config, gods).works[0].children[0]
     assert chapter.heading_lines == (70, 71)
@@ -110,7 +114,9 @@ def test_plain_text_toc_dropped(gods):
 
 
 def test_pattern_drop_logged(verne):
-    config = verne_config(verne, drop=[{"pattern": r"^(Editorial note|Note de l'éditeur):", "reason": "editor notes"}])
+    config = verne_config(
+        verne, drop=[{"pattern": r"^(Editorial note|Note de l'éditeur):", "reason": "editor notes"}]
+    )
     removals = collect_removals(config, verne)
     entry = next(r for r in removals.log if r.reason == "editor notes")
     assert entry.count == 2
@@ -144,7 +150,9 @@ def test_inner_double_spaces_collapsed(verne):
 
 
 def test_poem_kept():
-    body = "\nShe said:\n\n    The sea is calm,\n      the night is long;\n\n    Sleep now.\n\nThen she left.\n"
+    body = (
+        "\nShe said:\n\n    The sea is calm,\n      the night is long;\n\n    Sleep now.\n\nThen she left.\n"
+    )
     source = synthetic(body)
     first, last = find_line(source, "The sea"), find_line(source, "Sleep now")
     config = make_config(source, blocks=[{"lines": [first, last], "kind": "verse"}])
@@ -178,7 +186,9 @@ def test_unpaired_underscore_kept():
 
 def test_emphasis_in_verse_spanning_rows():
     source = synthetic("\n_One line\nand the next_ end\n")
-    config = make_config(source, blocks=[{"lines": [find_line(source, "_One"), find_line(source, "and the")]}])
+    config = make_config(
+        source, blocks=[{"lines": [find_line(source, "_One"), find_line(source, "and the")]}]
+    )
     rows = all_blocks(clean_book(config, source))[0].rows
     assert rows == [f"{EM_OPEN}One line{EM_CLOSE}", f"{EM_OPEN}and the next{EM_CLOSE} end"]
 
@@ -189,7 +199,9 @@ def test_emphasis_in_verse_spanning_rows():
 def test_caption_kept_gods_style(gods):
     content = clean_book(make_config(gods), gods)
     captions = [b for b in all_blocks(content) if isinstance(b, Caption)]
-    assert [plain(c.text) for c in captions] == ["The cold, hollow eye of a revolver sought the centre of my forehead."]
+    assert [plain(c.text) for c in captions] == [
+        "The cold, hollow eye of a revolver sought the centre of my forehead."
+    ]
     assert "[Illustration" not in all_text(content)
     assert any(r.reason == "illustration marker without caption" for r in content.removals)
 

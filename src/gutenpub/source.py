@@ -31,7 +31,7 @@ class Source:
     @classmethod
     def from_text(cls, raw: str) -> Source:
         text = normalise_text(raw)
-        body = text[:-1] if text.endswith("\n") else text
+        body = text.removesuffix("\n")
         return cls(text=text, lines=tuple(body.split("\n")))
 
     @classmethod

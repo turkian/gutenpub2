@@ -87,8 +87,7 @@ def french_spacing(text: str) -> str:
     text = FR_CLOSE_GUILLEMET_RE.sub(NBSP + "»", text)
     text = FR_TIGHT_PUNCT_RE.sub(NNBSP + r"\1", text)
     text = FR_COLON_RE.sub(NBSP + ":", text)
-    text = FR_DIALOGUE_RE.sub(r"\1" + NBSP, text)
-    return text
+    return FR_DIALOGUE_RE.sub(r"\1" + NBSP, text)
 
 
 @dataclass(frozen=True)
@@ -113,7 +112,7 @@ PROFILES: dict[str, Profile] = {
         characters=(em_dashes, curl_quotes),
         character_changes=(
             "-- becomes an em dash (—)",
-            'straight double quotes become curly quotes (“ ”)',
+            "straight double quotes become curly quotes (“ ”)",
             "straight single quotes and apostrophes become curly (‘ ’)",
         ),
     ),
@@ -140,5 +139,7 @@ def apply_profile(content: BookContent, name: str) -> None:
         for block in section.blocks:
             if isinstance(block, (Paragraph, Caption)):
                 block.text = profile.apply(block.text)
-            elif isinstance(block, LineBlock) and block.kind != "preformatted":  # kept exactly as in the source
+            elif (
+                isinstance(block, LineBlock) and block.kind != "preformatted"
+            ):  # kept exactly as in the source
                 block.rows = [profile.apply(row) if row else row for row in block.rows]
